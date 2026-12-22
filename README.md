@@ -6,9 +6,13 @@ Track H3 and Wan2.2 latency from request submission through media download. The 
 
 ## Start on Overview
 
+**Same-GPU follow-ups** tracks [H3 on eight H200s](https://lishunyang12.github.io/vgx-omni-dashboard/#review/h3-H200-8) and [Wan2.2 on eight H100s](https://lishunyang12.github.io/vgx-omni-dashboard/#review/wan22-H100-8) separately. Each job times a fresh baseline followed by the candidate on the same GPUs. Three inputs per version give 12 timed requests across both jobs. These local diagnostics do not establish lossless output or official VGX eligibility.
+
+**Initial Omni tests** keeps the original seven runs, their progress and their allocation times. **What to do next**, **Review** and **Trends** use the new pair for each matching configuration. They never reuse the earlier candidate timing.
+
 **What to do next** groups the seven current configurations by action. Select any run to see the experiment, its individual samples and what needs to happen next. The progress bar counts timed requests. Scored runs have passed file and metric checks. They still need quality review and repeat measurements.
 
-**Round usage** covers the whole multi-GPU screening round even when a model filter is active. Elapsed time starts at the first submission. GPU-hours count allocated GPUs multiplied by runtime, including warmup, profiling and earlier failed attempts. Shared allocations count once. Queue times include dependency waits. An individual run shows its own allocation.
+**Round usage** covers the whole multi-GPU screening round even when a model filter is active. Elapsed time starts at the first submission. GPU-hours count allocated GPUs multiplied by runtime, including warmup, profiling and earlier failed attempts. Shared allocations count once. Queue times include dependency waits. An individual run shows its own allocation. A dash means the timing is unavailable.
 
 **Codex tokens** are the change in the main conversation counter since the round started. The total adds cached input, new input and output once each. It excludes separate agent sessions. The counts describe optimization work and are independent of video generation. No per-GPU token allocation or billing estimate is inferred. Time and token counts update with a result change or the five-minute heartbeat.
 
@@ -24,7 +28,7 @@ Track H3 and Wan2.2 latency from request submission through media download. The 
 [Experiment review](https://lishunyang12.github.io/vgx-omni-dashboard/#review) draws on [InferRSI case tracing](https://github.com/InferMatrixLab/InferRSI/blob/09d5c87ae93a69274a6a5f4a3bae8a21ebdb058c/docs/dashboard.md). Open a case and share its URL, such as [Wan2.2 on eight B200s](https://lishunyang12.github.io/vgx-omni-dashboard/#review/wan22-B200-8).
 
 - **Attempts** show known failure causes. When a shared job fails, a model keeps its results only if timing, scoring, profiling and analysis all finished.
-- **Per sample** shows time saved, reference PSNR changes and H3 audio spectral cosine similarity changes. The highlight marks the largest PSNR drop. Identical files match byte for byte.
+- **Per sample** shows time saved, reference PSNR changes and H3 audio spectral cosine similarity changes. The highlight marks the largest PSNR drop. Matching hashes indicate identical files. Different hashes alone do not establish a quality change.
 - **GPU time** shows two instrumented DiT steps in green and blue. Each uses the process with the longest GPU activity span. Categories may overlap, so adding them cannot predict savings.
 - **Next** suggests a follow-up. If all three requests ran faster, review output quality, restart the service and rerun the candidate before the baseline. An independent retest needs fresh timings.
 

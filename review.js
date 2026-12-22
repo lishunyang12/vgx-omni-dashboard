@@ -84,14 +84,60 @@ function evaluate(r,stage){
  }
  return {measured,scored,clean,paired,delta,pairs,worst,wins,group,label,tone,action};
 }
+// Preserve the original seven rows. Only the latest run for a GPU configuration
+// feeds decisions, and its costs come from the same section of the snapshot.
+function currentRows(data){
+ return data.experiments.map(r=>data.followups?.find(f=>id(f)===id(r))||r);
+}
+function costOf(data,r){
+ const section=data.followups?.includes(r)?'followups':'rows';
+ return data.usage?.[section]?.find(c=>id(c)===id(r));
+}
+function validFollowups(data){
+ const runs=data.followups===undefined?[]:data.followups;
+ const costs=data.usage?.followups;
+ const expected={'h3-H200-8':'sync','wan22-H100-8':'nightly'};
+ const configs=rows=>Array.isArray(rows)&&rows.length===2&&rows.every(r=>
+    r&&typeof r.model==='string'&&typeof r.gpu==='string'&&r.cards===8&&Object.hasOwn(expected,id(r)))&&id(rows[0])!==id(rows[1]);
+ if(!Array.isArray(runs))return false;
+ if(!runs.length)return costs===undefined||Array.isArray(costs)&&!costs.length;
+ if(!configs(runs)||!runs.every(r=>r.total===6&&Number.isInteger(r.done)&&
+   typeof r.phase==='string'&&Object.hasOwn(phases,r.phase)&&Array.isArray(r.arms)&&r.arms.length===2&&
+   r.arms.every((a,i)=>a?.name===(i?expected[id(r)]:'base')&&Array.isArray(a.samples)&&
+    (a.psnr===null||r.verified&&a.psnr>=0))&&valid(r)))return false;
+ if(costs===undefined)return data.usage?.rows===undefined;
+ return configs(costs)&&costs.every(c=>c.shared===false&&c.gpu_s===c.run_s*c.cards&&
+   [c.gpu_s,c.run_s,c.wait_s].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000));
+}
+function followupPanel(rows,helpers){
+ if(!rows.length)return '';
+ const {num,sign,card,model,groupState,statusPill,allocation,segments}=helpers;
+ const sum=key=>rows.reduce((n,r)=>n+r[key],0);
+ const done=sum('done'),total=sum('total');
+ return `<section class="panel followup-panel">
+ <div class="section-heading"><h2>Same-GPU follow-ups</h2>
+ <div class="followup-progress">${segments(done,total)} <b class="number">${done}/${total}</b> timed requests</div></div>
+ <div class="followup-grid">${rows.map(r=>{
+   const {delta}=evaluate(r,groupState(r));
+   const arm=(a,label)=>`<span>${label} <b>${a.done}/3</b>${finite(a.median)?` · ${num(a.median)} s`:''}</span>`;
+   return `<article>
+    <div class="between"><h3>${model(r.model)} · ${card(r)}</h3>${statusPill(r)}</div>
+    <div class="followup-arms">${arm(r.arms[0],'Baseline')} → ${arm(r.arms[1],'Candidate')}</div>
+    ${allocation(r)}
+    <a class="review-link" href="#review/${id(r)}"><span>${delta===null?`${r.done}/${r.total} timed`:`Latency ${sign(delta)}%`}</span>Review →</a>
+   </article>`;
+ }).join('')}</div>
+ <div class="footnote">Local diagnostics · 3 inputs per version. Lossless output and official VGX eligibility remain unverified.</div>
+ </section>`;
+}
 function render(data,state,helpers){
  const {html,num,sign,card,model,title,tag,tabs,groupState,experimentNames,byCard}=helpers;
- const rows=data.experiments.filter(r=>state.reviewFilter==='all'||state.reviewFilter===r.model)
+ const rows=currentRows(data).filter(r=>state.reviewFilter==='all'||state.reviewFilter===r.model)
     .sort((a,b)=>a.model.localeCompare(b.model)||byCard(a,b))
     .map(r=>({r,...evaluate(r,groupState(r))}));
  const x=rows.find(x=>id(x.r)===state.trial)||rows.find(x=>x.group==='paired')||rows[0];
  const {r}=x, k=id(r), [name,note]=experimentNames[k], candidate=r.arms.at(-1);
- const header=title('Experiment review','P4 <i>·</i> 1 warmup and 3 timed requests per version <i>·</i> BF16, concurrency 1',
+ const header=title('Experiment review','Local diagnostics <i>·</i> 3 inputs per version <i>·</i> BF16, concurrency 1',
      tabs('reviewFilter',[['all','All'],['h3','H3'],['wan22','Wan2.2']],state.reviewFilter));
  const tally=[['paired','Both versions scored'],['single','No baseline'],['open','In progress'],['blocked','Investigate']];
  const summary=tally.map(([g,text])=>`<span class="count-${g}"><b>${rows.filter(x=>x.group===g).length}</b>${text}</span>`).join('');
@@ -102,6 +148,7 @@ function render(data,state,helpers){
    <span class="between"><b>${model(t.model)} · ${card(t)}</b>${tag(y.tone,y.label)}</span>
    <span class="between">${html(experimentNames[id(t)][0])}${change(y)||`<span class="number">${y.clean?num(t.arms.at(-1).median)+' s':t.done+' / '+t.total}</span>`}</span></button>`;
  }).join('');
+ const pairedRun=data.followups?.includes(r);
  const prior=r.attempts||[];
  const timeline=prior.map(code=>reasons[code]||'Earlier attempt');
  const current=r.blocker?reasons[r.blocker]:x.clean?'Short run complete':x.group==='blocked'?'Investigate':phase(r);
@@ -114,12 +161,12 @@ function render(data,state,helpers){
     ['Timing',x.measured?'Complete':r.done+' / '+r.total,x.measured],
     ['Same GPUs',!x.paired?'No baseline':x.clean?'Paired':'Pending',x.clean&&x.paired],
     ['Quality',x.scored?'Review scores':'Pending',false],
-    ['Fresh retest','No record',false]
+    ['Reverse order','No retest yet',false]
  ].map(([key,text,ok])=>`<div class="${ok?'passed':''}"><b>${key}</b><span>${text}</span></div>`).join('');
  const unitChange=x.delta===null?'':`<span class="trial-delta">Latency ${change(x)}</span>`;
  const latency=`<div class="trial-times">${r.arms.map(a=>`<span>${a.name==='base'?'Baseline':'Candidate'} <b class="number">${num(a.median)} s</b></span>`).join('')}${unitChange}</div>`;
  const sample=(a,i)=>{const v=a?.samples?.[i];return num(typeof v==='number'?v:v?.s)};
- const titleText=x.pairs.length?`Faster ${x.wins}/3 · Identical files ${x.pairs.filter(p=>p.same).length}/3`:
+ const titleText=x.pairs.length?`Faster ${x.wins}/3 · Hash matches ${x.pairs.filter(p=>p.same).length}/3`:
      x.scored?`Candidate PSNR ${num(candidate.psnr,2)} dB`:'Client latency in seconds';
  const audio=r.model==='h3'&&x.paired;
  const table=`<div class="receipt"><div class="between"><h3>Per sample</h3><small>${titleText}</small></div>
@@ -128,7 +175,7 @@ function render(data,state,helpers){
     const p=x.pairs[i];
     return `<tr><th>${i+1}</th>${x.paired?`<td>${sample(r.arms[0],i)}</td>`:''}<td>${sample(candidate,i)}</td>${x.paired?`<td class="${p?.saved>0?'good':p?.saved<0?'bad':''}">${sign(p?.saved,3)}</td>
     <td class="${x.worst===i&&p?.psnr<0?'worst':''}">${sign(p?.psnr,4)}</td>`:''}${audio?`<td>${sign(p?.audio,4)}</td>`:''}</tr>`;
- }).join('')}</tbody></table><p>${x.paired?'Seconds saved = baseline − candidate. Δ = candidate − baseline for reference PSNR (dB)'+(audio?' and audio spectral cosine similarity':'')+'.':'Candidate only. A baseline is needed to measure speedup.'}</p></div>`;
+ }).join('')}</tbody></table><p>${x.paired?'Seconds saved = baseline − candidate. Δ = candidate − baseline for reference PSNR (dB)'+(audio?' and audio spectral cosine similarity':'')+'. Different file hashes alone do not establish a quality change.':'Candidate only. A baseline is needed to measure speedup.'}</p></div>`;
  const win=r.windows||[];
  const profile=win.length===2?`<div class="receipt"><div class="between"><h3>GPU time</h3><small>DiT steps ${win.map(w=>num(w.step,0)).join(' / ')}</small></div>
  ${[['attention','Attention'],['gemm','Matmul'],['comm','Comm.']].map(([key,label])=>
@@ -136,16 +183,21 @@ function render(data,state,helpers){
     <code>${win.map(w=>num(w[key],1)+'%').join(' / ')}</code></div>`).join('')}
  <p>Each pair of bars uses the longest GPU activity span per step (${win.map(w=>num(w.ms,1)).join(' / ')} ms). Communication excludes overlap with compute. Profiling runs separately from timing and retests.</p></div>`:'';
  const memo=x.clean&&x.paired&&['h3-A100-8','wan22-B200-8','wan22-B300-4'].includes(k)?`<p class="clue"><b>Follow-up</b>${html(plan[k][1])}</p>`:'';
+ const risk=k==='wan22-H100-8'?'Fused GELU changes intermediate rounding. Compare against unfused GELU on identical inputs.':
+   k==='h3-H200-8'?'Check the attention and VAE kernels separately. This test keeps the experimental AdaLN plan off.':
+   r.model==='h3'?'The sampler keeps all denoising steps. Check repeated baseline runs before attributing output changes to the patch.':
+   'This compares two runtime versions. Recheck module precision and repeat both versions before attributing any output change.';
+ const quality=`<p class="clue"><b><a href="https://github.com/SemiAnalysisAI/InferenceX/blob/f6064d3edbd3aedcd495c00547a70742cf53f4fa/video-generation/STANDARD.md#precision" target="_blank" rel="noopener noreferrer">VGX precision</a></b>${risk} A hash mismatch alone cannot establish a quality loss.</p>`;
  const isolated=r.isolated?'<p class="isolated">Timing, scoring and profiling finished for this model. The other model on the same GPUs failed and is tracked separately.</p>':'';
  return header+`<div class="trial-counts">${summary}</div><div class="trial-grid">
  <section class="trial-list panel" aria-label="Choose an experiment">${queue}</section>
  <article class="trial-detail panel" aria-label="Experiment details">
  <div class="between"><h2>${model(r.model)} · ${card(r)} · ${html(name)}</h2>${tag(x.tone,x.label)}</div>
- <p class="trial-note">${html(plan[k][0])} · ${html(note)}</p>
- ${latency}${helpers.allocation?.(r)||''}<div class="trial-steps">${steps}</div>${action}${history}${isolated}${table}${profile}${memo}
- <div class="trial-foot"><span>Three samples cannot confirm a repeatable speedup.</span>${x.clean&&x.paired?`<button data-trend="${k}">View cumulative trend →</button>`:''}</div>
+ <p class="trial-note">${pairedRun?'Same GPUs · Baseline → candidate · ':''}${html(plan[k][0])} · ${html(note)}</p>
+ ${latency}${helpers.allocation?.(r)||''}<div class="trial-steps">${steps}</div>${action}${history}${isolated}${table}${quality}${profile}${memo}
+ <div class="trial-foot"><span>Three inputs cannot confirm a repeatable speedup, lossless output or official VGX eligibility.</span>${x.clean&&x.paired?`<button data-trend="${k}">View cumulative trend →</button>`:''}</div>
  </article></div>`;
 }
-return {evaluate,render,valid,phase};
+return {evaluate,render,valid,phase,currentRows,costOf,validFollowups,followupPanel};
 })();
 if(typeof module==='object'&&module.exports)module.exports=VgxReview;

@@ -38,7 +38,9 @@ function baselineChange(arms){
 let data=fallback, pending=false, synced=false, offline=false;
 const feed='https://raw.githubusercontent.com/lishunyang12/vgx-omni-dashboard/live/progress.json';
 const rowId=r=>[r.model,r.gpu,r.cards].join('-');
+const hasFollowup=r=>data.followups?.some(f=>cellId(f)===cellId(r));
 function reviewLink(r){
+ if(r.arms.length===1&&hasFollowup(r))return `${allocation(r)}<a class="review-link" href="#review/${cellId(r)}">Review same-GPU follow-up →</a>`;
  const decision=VgxReview.evaluate(r,groupState(r));
  return `${allocation(r)}<a class="review-link" href="#review/${cellId(r)}"><span>${html(decision.label)}</span>Review run →</a>`;
 }
@@ -50,7 +52,7 @@ function details(r){
  ${Number.isFinite(x.median)?`<p>Median ${num(x.median)} s ${Number.isFinite(x.psnr)?' · PSNR '+num(x.psnr,2)+' dB':''}</p>`:''}</div>`).join('');
  const diff=baselineChange(a);
  const summary=diff!==null?`Latency vs Omni baseline on the same GPUs <b class="${diff<0?'good':diff>0?'bad':''}">${sign(diff)}%</b>`:
-    a.length>1?'Latency change appears after three samples per version.':'Candidate only. A same-GPU baseline is still needed.';
+    a.length>1?'Latency change appears after three samples per version.':hasFollowup(r)?'Earlier candidate only. The follow-up times both versions separately.':'Candidate only. A same-GPU baseline is still needed.';
  return `<div class="detail"><div class="arms">${arm}</div><p>${summary}</p>${reviewLink(r)}</div>`;
 }
 function groupState(r){
@@ -72,7 +74,7 @@ function progressOverview(rows){
  const count=s=>stage.filter(x=>x===s).length;
  const metric=(label,value,cls='')=>`<div class="summary-metric ${cls}"><span>${label}</span><b class="number">${value}</b></div>`;
  return `<section aria-label="Screening progress" class="summary-bar panel">
-   <div class="summary-main"><div class="between"><span>Timed requests</span><strong>${num(pct(amount,total),1)}%</strong></div>
+   <div class="summary-main"><div class="between"><span>Initial screen · timed requests</span><strong>${num(pct(amount,total),1)}%</strong></div>
     <div class="summary-track"><b class="number">${amount}<small> / ${total}</small></b>${segments(amount,total)}</div></div>
    <div class="summary-counts">
    ${metric('Runs scored',count('scored')+'<small> / '+rows.length+'</small>','scored')}
@@ -115,7 +117,7 @@ function shortlist(rows){
    ${items.map(runRow).join('')}</section>`;
  }).join('');
  return `<section class="panel shortlist">
-  <div class="section-heading"><h2>Omni baseline vs candidate</h2><span class="meta">3 samples each · median seconds</span></div>
+  <div class="section-heading"><h2>Initial Omni tests</h2><span class="meta">3 samples each · median seconds</span></div>
   <div class="run-head"><span>GPU</span><span>Status</span><span>Samples</span><span class="right">Baseline</span><span class="right">Candidate</span><span class="right">Change</span><span></span></div>
   ${groups}
   <div class="footnote">Negative means lower latency. Expand any row for individual samples, quality and GPU time.</div>
@@ -147,9 +149,9 @@ function followups(rows){
  }
  if(!notes.length)return '';
  return `<section class="panel reviews"><div class="section-heading"><h2>Review</h2><span class="counter">${notes.length}</span></div>
- ${notes.sort((a,b)=>a.priority-b.priority).map(({r,label})=>`<button data-review="${html(rowId(r))}" class="review">
+ ${notes.sort((a,b)=>a.priority-b.priority).map(({r,label})=>`<a href="#review/${cellId(r)}" class="review">
    <span><b>${model(r.model)}</b> · ${card(r)}</span><span>${html(label)}</span>
- </button>`).join('')}</section>`;
+ </a>`).join('')}</section>`;
 }
 function duration(seconds){
  if(!Number.isSafeInteger(seconds)||seconds<0)return '—';
@@ -157,10 +159,9 @@ function duration(seconds){
  return [h?h+'h':'',h||m?m+'m':'',s+'s'].filter(Boolean).join(' ');
 }
 const hours=s=>Number.isSafeInteger(s)&&s>=0?num(s/3600,2):'—';
-const costOf=r=>data.usage?.rows?.find(x=>cellId(x)===cellId(r));
+const costOf=r=>VgxReview.costOf(data,r);
 function allocation(r){
- const c=costOf(r);
- if(!c)return '';
+ const c=costOf(r)||{};
  return `<div class="allocation"><span>Queue <b>${duration(c.wait_s)}</b></span><span>GPU run <b>${duration(c.run_s)}</b></span><span>GPU-hours <b>${hours(c.gpu_s)}</b></span>
  ${c.shared?'<small>Shared allocation. Includes both models and counts once in the total.</small>':''}</div>`;
 }
@@ -173,7 +174,7 @@ function costCard(){
  <div class="cost-items">
  <div><span>Elapsed time</span><strong>${duration(u.wall_s)}</strong></div>
  <div><span>GPU-hours</span><strong>${hours(u.gpu_s)}</strong></div></div>
- <p>Includes ${hours(u.prior_gpu_s)} GPU-hours from earlier attempts. Queue time uses no GPUs.</p>
+ <p>${Number.isSafeInteger(u.prior_gpu_s)?`Includes ${hours(u.prior_gpu_s)} GPU-hours from earlier attempts. Queue time uses no GPUs.`:'Waiting for allocation timings.'}</p>
  <div class="tokens"><div class="between"><b>Codex tokens</b><strong>${tokens?count(total):'Unavailable'}</strong></div>
  ${tokens?`<div class="token-bar" aria-hidden="true">${[t.cached,t.fresh,t.output].map(v=>`<i style="flex-grow:${v}"></i>`).join('')}</div>
  ${['Cached input','New input','Output'].map((name,i)=>`<div class="between token-row"><span>${name}</span><b>${count([t.cached,t.fresh,t.output][i])}</b></div>`).join('')}
@@ -205,15 +206,17 @@ function todoPlan(rows){
 }
 function liveView(){
  const rows=data.experiments.filter(selected);
+ const latest=VgxReview.currentRows(data).filter(selected);
+ const extra=VgxReview.followupPanel((data.followups||[]).filter(selected),{num,sign,card,model,groupState,statusPill,allocation,segments});
  const pairs=data.pairs.filter(selected);
  return title('Optimization progress','Beat SGLang on video latency while preserving picture and audio quality.',tabs('filter',models,state.filter))+
- progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(rows)}${costCard()}</div>
+ extra+progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(latest)}${costCard()}</div>
  <div class="overview-columns">${shortlist(rows)}
  <aside class="rail">${pairs.length?`<section class="panel head-to-head">
  <div class="section-heading"><h2>Omni vs SGLang</h2><span class="meta">Earlier · 20 samples</span></div>
  ${pairs.map(compactPair).join('')}
  <div class="footnote">Both engines ran on the same H200 GPUs. A negative change means Omni took less time. Open a result to see each sample.</div></section>`:''}
- ${followups(rows)}${privateNotes()}</aside></div>`;
+ ${followups(latest)}${privateNotes()}</aside></div>`;
 }
 function bars(p,scope){
  const d=p[scope],isChosen=state.which===p.model;
@@ -300,7 +303,7 @@ function cumulative(series){
   </div>
   <div class="trend-selected" aria-live="polite"><span><b>${pointNumber(sel)}  ${html(chosen.title)}</b> · ${num(chosen.seconds)} s</span>
     <span>vs. baseline ${sinceStart(-gains[sel])}  ${Number.isFinite(chosen.psnr)?'PSNR '+num(chosen.psnr,2)+' dB':''}</span></div>
-  <div class="footnote">Reduction = 1 − current median ÷ first median. ${series.live?'Each version ran three inputs on the same GPUs.':series.model==='h3'?'Some builds used separate branches. The last retest ran on another node.':'GPU sets varied between stages.'}${series.live?'':' Hardware affects latency. Gains do not add up.'}</div>
+  <div class="footnote">Reduction = 1 − current median ÷ first median. ${series.live?'Same GPUs. Lossless output and official VGX eligibility remain unverified.':series.model==='h3'?'Some builds used separate branches. The last retest ran on another node.':'GPU sets varied between stages.'}${series.live?'':' Hardware affects latency. Gains do not add up.'}</div>
  </section>`;
 }
 const experimentNames={
@@ -329,14 +332,14 @@ function runningCard(r){
  </button>${open?details(r):''}</article>`;
 }
 function caseView(){
- const rows=data.experiments.filter(r=>r.model===state.study).sort(byCard);
+ const rows=VgxReview.currentRows(data).filter(r=>r.model===state.study).sort(byCard);
  const {series,options}=seriesFor(rows);
  const pts=series.points;
  const sel=state.point==='last'?pts.length-1:Number(state.point);
  return title('Optimization cases','Median end-to-end latency <i>·</i> BF16 <i>·</i> Concurrency 1',tabs('study',models.slice(1),state.study))+
- options.replace('class="switch"','class="switch series-options"')+cumulative(series)+`<div class="cases-header"><h2>Current tests</h2><span>3 inputs per version · Baseline / candidate · Scored pairs appear in the chart selector</span></div>
+ options.replace('class="switch"','class="switch series-options"')+cumulative(series)+`<div class="cases-header"><h2>Current tests</h2><span>Local diagnostics · 3 inputs per version · Select a scored pair to chart it</span></div>
  <div class="case-cards current-cards">${rows.map(runningCard).join('')}</div>
- <div class="cases-header"><h2>Run history</h2><span>${card(series)} · ${series.scope===20?'All 20':'First 3'} · Select a card to locate it on the chart</span></div>
+ <div class="cases-header"><h2>Run history</h2><span>${card(series)} · ${series.live?'Standalone 3':series.scope===20?'All 20':'First 3 of 20'} · Select a card to locate it on the chart</span></div>
  <div class="case-cards historical">${pts.map((p,i)=>{
   const change=100*(p.seconds/pts[0].seconds-1);
   const quality=dual(p.psnr,pts[0].psnr)?p.psnr-pts[0].psnr:null;
@@ -397,7 +400,7 @@ function boardTime(){
 }
 function matchedPoint(r){
  const pair=data.pairs.find(p=>p.model===r.model&&r.gpu==='H200'&&p.cards===r.cards);
- const ex=data.experiments.find(e=>cellId(e)===cellId(r));
+ const ex=VgxReview.currentRows(data).find(e=>cellId(e)===cellId(r));
  if(pair?.verified)return {category:'complete',label:'Paired',description:'20 verified samples per engine on the same GPUs',pair};
  if(ex){
   if(groupState(ex)==='scored')return {category:'complete',label:'Scored',description:'Omni · '+ex.done+'/'+ex.total+' timed requests',ex};
@@ -418,6 +421,7 @@ function pointSummary(rows){
 function localLink(r){
  const item=matchedPoint(r);
  const button=item.pair?`<button class="plain" data-whole="${r.model}">Compare engines</button>`:
+  item.ex&&hasFollowup(item.ex)?`<a class="plain" href="#review/${cellId(item.ex)}">Review local test →</a>`:
   item.ex?`<button class="plain" data-jump="${html(rowId(item.ex))}">View local test</button>`:'';
  return `<div class="local-status"><span class="coverage ${item.category}">${item.label}</span><p>${item.description}</p>${button}</div>`;
 }
@@ -488,7 +492,7 @@ function fresh(){
  if (offline) notes.push('Live results unavailable. Showing the latest snapshot.');
  else if(stale) notes.push('Updates delayed. Check the snapshot time.');
  if(data.warning)notes.push('Some metrics are unavailable.');
- if(data.experiments.some(r=>r.state==='error'))notes.push('Some runs need review.');
+ if([...data.experiments,...(data.followups||[])].some(r=>r.state==='error'))notes.push('Some runs need review.');
  const label=data.terminal?'Finished':offline?'Offline':stale?'Delayed':!synced?'Connecting':data.warning?'Partial':'Live';
  $('live').textContent=label;
  $('live').className=notes.length?'warn':'ok';
@@ -501,7 +505,7 @@ function fresh(){
 }
 function valid(d){
  return Number.isSafeInteger(d?.at)&&typeof d.terminal==='boolean'&&typeof d.warning==='boolean'&&
-  Array.isArray(d.experiments)&&d.experiments.length===7&&d.experiments.every((r,i)=>{
+  VgxReview.validFollowups(d)&&Array.isArray(d.experiments)&&d.experiments.length===7&&d.experiments.every((r,i)=>{
    const fixed=fallback.experiments[i];
    return r.model===fixed.model && r.gpu===fixed.gpu && r.cards===fixed.cards && r.total===fixed.total &&
     Number.isInteger(r.done)&&r.done>=0&&r.done<=r.total&&typeof r.phase==='string'&&
