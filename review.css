@@ -83,3 +83,94 @@
  .receipt table,.receipt thead th{font-size:10px}
  .trial-list button{padding:8px}
 }
+
+/* Round priorities and resource use */
+.roadmap{margin-bottom:18px}
+.roadmap>.panel{align-self:stretch}
+.todo-plan ol{list-style:none;margin:0;padding:0 21px}
+.todo-plan li{display:flex;align-items:flex-start;gap:13px;padding:14px 0}
+.todo-plan li+li{border-top:1px solid var(--line2)}
+.todo-number{display:grid;place-items:center;flex:0 0 26px;line-height:26px;border-radius:8px;font-size:13px;font-weight:700;color:var(--sea);background:var(--mint)}
+.todo-plan li:first-child .todo-number{background:var(--sea);color:white}
+.todo-plan li p{margin:3px 0 7px;font-size:13px}
+.todo-links{display:flex;gap:5px 8px;flex-wrap:wrap}
+.todo-links a{display:flex;align-items:center;padding:4px 8px;gap:8px;border:1px solid #d5e7e1;background:#f6fbf9;border-radius:6px;text-decoration:none;font-size:12px;font-weight:650}
+.todo-links a:hover{background:var(--mint);border-color:#7bbfa6}
+.todo-links a span{font-weight:500;color:var(--ink)}
+.costs p{font-size:13px;margin:10px 21px 16px;line-height:1.6}
+.cost-items,.tokens{padding:18px 21px 0}
+.cost-items{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
+.cost-items span{font-size:13px;color:var(--muted)}
+.cost-items strong{display:block;font:650 clamp(17px,1.4vw,22px)/1.45 var(--mono);margin-top:3px;letter-spacing:-.7px}
+.tokens{border-top:1px solid var(--line)}
+.tokens strong{font:650 19px var(--mono);color:var(--sea)}
+.tokens p{margin-inline:0}
+.token-bar{display:flex;gap:2px;margin:17px 0;overflow:hidden;border-radius:12px;height:9px}
+.token-bar i,.token-row span:before{display:block;min-width:3px;background:var(--swatch)}
+.token-row span:before{content:"";height:9px;width:9px;border-radius:3px;display:inline-block;margin-right:8px}
+.token-bar i:first-child,.token-row:nth-child(3){--swatch:#92aabc}
+.token-bar i:nth-child(2),.token-row:nth-child(4){--swatch:var(--omni)}
+.token-bar i:last-child,.token-row:nth-child(5){--swatch:#586eb7}
+.token-row{font-size:13px;padding:5px 0;color:var(--muted)}
+.token-row b{color:var(--ink);font:500 14px var(--mono)}
+.allocation{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;font-size:12px;color:var(--muted);margin:10px 0 14px}
+.allocation b{color:var(--ink);font-family:var(--mono);margin-left:3px}
+.trial-times+.allocation{margin-top:0}
+.card-time{font-size:12px;align-self:flex-start}
+.trial-list .between,.trial-foot,.fresh,.pair-top{flex-wrap:wrap}
+.trial-list button .between:first-child{gap:6px}
+.trial-list button .between:last-child{gap:5px}
+.review-link{flex-wrap:wrap}
+.title-info,.matrix-group,.job,.between,.trial-steps>div{min-width:0}
+.summary-counts{min-width:0}
+.job .status{white-space:normal}
+@media(max-width:1120px){
+ .mast{gap:12px}
+ .trial-counts span{font-size:13px;padding:10px;gap:9px}
+ .trial-steps div{overflow-wrap:anywhere}
+}
+@media(min-width:991px){
+ .roadmap{grid-template-columns:minmax(0,2.17fr) minmax(335px,1fr)}
+ .roadmap .costs{align-self:start}
+}
+@media(max-width:990px){
+ .roadmap{grid-template-columns:minmax(0,1fr)}
+ .costs{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr}
+ .costs>.section-heading{grid-column:1/-1}
+ .costs .tokens{grid-column:2;grid-row:2/4;border-left:1px solid var(--line);border-top:none}
+}
+@media(max-width:720px){
+ .costs{display:block}
+ .costs .tokens{border-top:1px solid var(--line);border-left:0;padding:14px}
+ .tokens p{margin-bottom:0}
+ .token-bar{margin:10px 0}
+ .cost-items{padding:10px 14px 0}
+ .costs>p{margin:5px 14px 12px}
+ .todo-plan ol{padding:0 14px}
+ .todo-plan li{padding:12px 0;gap:9px}
+ .todo-plan h3{font-size:14px}
+ .todo-number{flex:0 0 21px;line-height:21px;font-size:12px;border-radius:6px}
+ .todo-links a{font-size:12px;flex-wrap:wrap;gap:3px 8px}
+ .trial-detail .between{gap:5px}
+ .trial-list button .between:last-child{overflow-wrap:anywhere}
+ .trial-counts span{font-size:12px;gap:5px}
+ .summary-metric{font-size:12px}
+ .trial-steps div{font-size:11px}
+ .receipt th,.receipt td{font-size:11px}
+ .rail .section-heading,.shortlist .section-heading,.costs .section-heading{gap:5px;flex-wrap:wrap}
+ .trial-detail .next-action{display:block}.next-action b{display:block}
+ .trial-steps{grid-template-columns:repeat(2,1fr);gap:9px 12px}
+ .trial-steps b{margin-right:6px}.trial-steps span{display:inline}
+ .mast nav{gap:4px;justify-content:space-between}
+ .mast nav button{font-size:clamp(11px,3.2vw,13px)}
+ .title h1{font-size:23px}
+ .case-cards .status{white-space:normal}
+}
+@media(max-width:400px){
+ .trial-counts span{padding:6px;font-size:11px}
+ .trial-list button{padding:10px 7px}
+ .trial-detail{padding:12px 9px}
+ .receipt th,.receipt td{font-size:10px}
+ .trial-foot{font-size:11px}
+ .summary-counts{gap:0}
+}

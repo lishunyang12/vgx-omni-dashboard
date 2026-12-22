@@ -28,8 +28,8 @@ const sections={live:'overview',cases:'cases',review:'review',pairs:'compare',pu
 const viewFromURL=()=>Object.keys(sections).find(k=>'#'+sections[k]===location.hash.split('/')[0])||'live';
 const trialFromURL=()=>location.hash.startsWith('#review/')?location.hash.split('/')[1]:'';
 const state={trial:trialFromURL(),reviewFilter:'all',view:viewFromURL(),filter:'all',study:'h3',samples:'20',series:'history',point:'last',which:'h3',scope:'full',metric:'p50_s',cell:'h3-H200-4',opened:null};
-const metrics={'p50_s':['p50','秒',false],'p90_s':['p90','秒',false],'video_s_per_hour':['吞吐','视频秒 / 小时',true],'energy_kj':['能耗','kJ / 视频',false]};
-const names={base:'基线',sync:'候选版',nightly:'候选版'};
+const metrics={'p50_s':['p50','s',false],'p90_s':['p90','s',false],'video_s_per_hour':['Throughput','video s/h',true],'energy_kj':['Energy','kJ/video',false]};
+const names={base:'Baseline',sync:'Candidate',nightly:'Candidate'};
 function baselineChange(arms){
  const ref=arms.find(a=>a.name==='base'), candidate=arms.find(a=>a.name!=='base');
  if(!dual(ref?.median,candidate?.median)||ref.median<=0)return null;
@@ -40,17 +40,17 @@ const feed='https://raw.githubusercontent.com/lishunyang12/vgx-omni-dashboard/li
 const rowId=r=>[r.model,r.gpu,r.cards].join('-');
 function reviewLink(r){
  const decision=VgxReview.evaluate(r,groupState(r));
- return `<a class="review-link" href="#review/${cellId(r)}"><span>${html(decision.label)}</span>查看实验复盘 →</a>`;
+ return `${allocation(r)}<a class="review-link" href="#review/${cellId(r)}"><span>${html(decision.label)}</span>Review run →</a>`;
 }
 function details(r){
  const a=r.arms;
  const scale=Math.max(1,...a.flatMap(x=>x.samples));
- const arm=a.map(x=>`<div class="arm"><div class="between"><b>${names[x.name]}</b><span class="meta">${x.warm?'已预热':'待预热'} · ${x.done}/3</span></div>
- ${x.samples.map((s,i)=>`<div class="sample"><span>样本 ${i+1}</span><span class="track"><i style="width:${pct(s,scale)}%"></i></span><b>${num(s)} s</b></div>`).join('')||'<p>等待实测样本</p>'}
- ${Number.isFinite(x.median)?`<p>中位数 ${num(x.median)} s ${Number.isFinite(x.psnr)?' · PSNR '+num(x.psnr,2)+' dB':''}</p>`:''}</div>`).join('');
+ const arm=a.map(x=>`<div class="arm"><div class="between"><b>${names[x.name]}</b><span class="meta">${x.warm?'Warm':'Warmup pending'} · ${x.done}/3</span></div>
+ ${x.samples.map((s,i)=>`<div class="sample"><span>Sample ${i+1}</span><span class="track"><i style="width:${pct(s,scale)}%"></i></span><b>${num(s)} s</b></div>`).join('')||'<p>Waiting for measurements</p>'}
+ ${Number.isFinite(x.median)?`<p>Median ${num(x.median)} s ${Number.isFinite(x.psnr)?' · PSNR '+num(x.psnr,2)+' dB':''}</p>`:''}</div>`).join('');
  const diff=baselineChange(a);
- const summary=diff!==null?`候选版相对同卡 Omni 基线的时延变化 <b class="${diff<0?'good':diff>0?'bad':''}">${sign(diff)}%</b>`:
-    a.length>1?'两个版本各完成 3 条后显示时延变化。':'只有候选版本，暂无同卡基线。';
+ const summary=diff!==null?`Latency vs Omni baseline on the same GPUs <b class="${diff<0?'good':diff>0?'bad':''}">${sign(diff)}%</b>`:
+    a.length>1?'Latency change appears after three samples per version.':'Candidate only. A same-GPU baseline is still needed.';
  return `<div class="detail"><div class="arms">${arm}</div><p>${summary}</p>${reviewLink(r)}</div>`;
 }
 function groupState(r){
@@ -59,9 +59,9 @@ function groupState(r){
  if(r.state==='pending')return 'waiting';
  return 'active';
 }
-const shortPhase=r=>r.phase;
+const shortPhase=r=>VgxReview.phase(r);
 const privateNotes=()=>'';
-const models=[['all','全部'],['h3','H3'],['wan22','Wan2.2']];
+const models=[['all','All'],['h3','H3'],['wan22','Wan2.2']];
 const hardware=['A100','H100','H200','B200','B300','MI355X'];
 const byCard=(a,b)=>hardware.indexOf(a.gpu)-hardware.indexOf(b.gpu)||a.cards-b.cards;
 const selected=r=>state.filter==='all'||r.model===state.filter;
@@ -71,22 +71,22 @@ function progressOverview(rows){
  const stage=rows.map(groupState);
  const count=s=>stage.filter(x=>x===s).length;
  const metric=(label,value,cls='')=>`<div class="summary-metric ${cls}"><span>${label}</span><b class="number">${value}</b></div>`;
- return `<section aria-label="短测进度" class="summary-bar panel">
-   <div class="summary-main"><div class="between"><span>实测请求</span><strong>${num(pct(amount,total),1)}%</strong></div>
+ return `<section aria-label="Screening progress" class="summary-bar panel">
+   <div class="summary-main"><div class="between"><span>Timed requests</span><strong>${num(pct(amount,total),1)}%</strong></div>
     <div class="summary-track"><b class="number">${amount}<small> / ${total}</small></b>${segments(amount,total)}</div></div>
    <div class="summary-counts">
-   ${metric('已评分',count('scored')+'<small> / '+rows.length+'</small>','scored')}
-   ${metric('进行中',count('active'))}
-   ${metric('等待中',count('waiting'))}
-   ${count('error')?metric('待复核',count('error'),'bad'):''}</div>
+   ${metric('Runs scored',count('scored')+'<small> / '+rows.length+'</small>','scored')}
+   ${metric('Running',count('active'))}
+   ${metric('Queued',count('waiting'))}
+   ${count('error')?metric('Review',count('error'),'bad'):''}</div>
  </section>`;
 }
 function statusPill(r){
  const s=groupState(r);
- if(s==='error')return tag('red','待复核');
- if(s==='scored')return tag('green','已评分');
- if(s==='waiting')return tag('grey','等待中');
- if(r.done===r.total)return tag('blue','待评分');
+ if(s==='error')return tag('red','Review');
+ if(s==='scored')return tag('green','Scored');
+ if(s==='waiting')return tag('grey','Queued');
+ if(r.done===r.total)return tag('blue','Scoring');
  return tag('blue',shortPhase(r));
 }
 function runRow(r){
@@ -94,7 +94,7 @@ function runRow(r){
  const base=r.arms.find(a=>a.name==='base'), test=r.arms.find(a=>a.name!=='base');
  const diff=baselineChange(r.arms);
  const delta=diff!==null?`<b class="difference ${diff<0?'gain':diff>0?'loss':''}">${sign(diff)}%</b>`:
-  !base?'<span class="no-ref">单版本</span>':'<span class="missing">—</span>';
+  !base?'<span class="no-ref">No baseline</span>':'<span class="missing">—</span>';
  const score=(v,key)=>`<span class="${key} right number ${Number.isFinite(v)?'':'missing'}">${num(v)}</span>`;
  return `<div class="run-line">
   <button class="job experiment ${!Number.isFinite(base?.median)&&!Number.isFinite(test?.median)?'unmeasured':''}" data-open="${html(id)}" aria-expanded="${open}" aria-controls="more-${html(id)}">
@@ -111,23 +111,23 @@ function shortlist(rows){
    const items=rows.filter(r=>r.model===m).sort(byCard);
    if(!items.length)return '';
    return `<section class="model-block" aria-label="${model(m)}">
-   <div class="model-divider">${logo({model:m})}<small>${items.filter(r=>groupState(r)==='scored').length} / ${items.length} 已评分</small></div>
+   <div class="model-divider">${logo({model:m})}<small>${items.filter(r=>groupState(r)==='scored').length} / ${items.length} Scored</small></div>
    ${items.map(runRow).join('')}</section>`;
  }).join('');
  return `<section class="panel shortlist">
-  <div class="section-heading"><h2>Omni 版本对比</h2><span class="meta">每版 3 条 · 中位数 (s)</span></div>
-  <div class="run-head"><span>GPU</span><span>状态</span><span>请求</span><span class="right">基线</span><span class="right">候选</span><span class="right">时延变化</span><span></span></div>
+  <div class="section-heading"><h2>Omni baseline vs candidate</h2><span class="meta">3 samples each · median seconds</span></div>
+  <div class="run-head"><span>GPU</span><span>Status</span><span>Samples</span><span class="right">Baseline</span><span class="right">Candidate</span><span class="right">Change</span><span></span></div>
   ${groups}
-  <div class="footnote">时延变化 = 候选 ÷ 基线 − 1，负值更快。展开查看逐条时延与参考质量。</div>
+  <div class="footnote">Negative means lower latency. Expand any row for individual samples, quality and GPU time.</div>
  </section>`;
 }
 function compactPair(p){
  const d=p.full;
- const badge=d?`<strong class="${d.gap<0?'good':d.gap>0?'bad':''}">${sign(d.gap,3)}%</strong>`:tag('amber','待验收');
- return `<button class="compact-pair" data-whole="${html(p.model)}" aria-label="${model(p.model)} H200 ×${p.cards} 完整对照">
+ const badge=d?`<strong class="${d.gap<0?'good':d.gap>0?'bad':''}">${sign(d.gap,3)}%</strong>`:tag('amber','Unverified');
+ return `<button class="compact-pair" data-whole="${html(p.model)}" aria-label="${model(p.model)} H200 ×${p.cards} full comparison">
   <span class="pair-top"><b>${model(p.model)} <span>H200 ×${p.cards}</span></b>${badge}</span>
   <span class="pair-scores"><span>Omni <b>${d?num(d.omni)+' s':p.omni_done+'/20'}</b></span><span>SGLang <b>${d?num(d.sgl)+' s':p.sgl_done+'/20'}</b></span></span>
-  ${d?`<span class="wins"><span class="win-strip" aria-hidden="true">${p.cases.map(c=>`<span class="${c.omni<c.sgl?'win':c.omni>c.sgl?'lose':''}"></span>`).join('')}</span><span>Omni 更快 ${d.faster}/${d.count}</span></span>`:''}
+  ${d?`<span class="wins"><span class="win-strip" aria-hidden="true">${p.cases.map(c=>`<span class="${c.omni<c.sgl?'win':c.omni>c.sgl?'lose':''}"></span>`).join('')}</span><span>Omni faster on ${d.faster}/${d.count}</span></span>`:''}
  </button>`;
 }
 function followups(rows){
@@ -135,46 +135,99 @@ function followups(rows){
  for(const r of rows.slice().sort(byCard)){
    const base=r.arms.find(a=>a.name==='base'),test=r.arms.find(a=>a.name!=='base');
    const add=(label,priority)=>notes.push({r,label,priority});
-   if(groupState(r)==='error'){add('运行异常，检查计时与评分',0);continue}
+   if(groupState(r)==='error'){add('Check timing and scoring',0);continue}
    if(!r.verified)continue;
-   if(!base)add('只有候选结果，待补同卡基线',3);
-   if(baselineChange(r.arms)>0)add('候选版时延升高，待复测',1);
+   if(!base)add('Run the baseline on the same GPUs',3);
+   if(baselineChange(r.arms)>0)add('Slower candidate. Retest.',1);
    const decision=VgxReview.evaluate(r,groupState(r));
    const worst=decision.pairs[decision.worst]?.psnr;
-   if(worst<0)add(`样本 ${decision.worst+1} 的 PSNR 下降 ${num(-worst,4)} dB`,2);
+   if(worst<0)add(`Sample ${decision.worst+1} lost ${num(-worst,4)} dB PSNR`,2);
    else if(dual(base?.psnr,test?.psnr)&&base.psnr-test.psnr>=.001)
-     add(`PSNR 中位数降低 ${num(base.psnr-test.psnr)} dB`,2);
+     add(`Median PSNR fell by ${num(base.psnr-test.psnr)} dB`,2);
  }
  if(!notes.length)return '';
- return `<section class="panel reviews"><div class="section-heading"><h2>待复核</h2><span class="counter">${notes.length}</span></div>
+ return `<section class="panel reviews"><div class="section-heading"><h2>Review</h2><span class="counter">${notes.length}</span></div>
  ${notes.sort((a,b)=>a.priority-b.priority).map(({r,label})=>`<button data-review="${html(rowId(r))}" class="review">
    <span><b>${model(r.model)}</b> · ${card(r)}</span><span>${html(label)}</span>
  </button>`).join('')}</section>`;
 }
+function duration(seconds){
+ if(!Number.isSafeInteger(seconds)||seconds<0)return '—';
+ const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,s=seconds%60;
+ return [h?h+'h':'',h||m?m+'m':'',s+'s'].filter(Boolean).join(' ');
+}
+const hours=s=>Number.isSafeInteger(s)&&s>=0?num(s/3600,2):'—';
+const costOf=r=>data.usage?.rows?.find(x=>cellId(x)===cellId(r));
+function allocation(r){
+ const c=costOf(r);
+ if(!c)return '';
+ return `<div class="allocation"><span>Queue <b>${duration(c.wait_s)}</b></span><span>GPU run <b>${duration(c.run_s)}</b></span><span>GPU-hours <b>${hours(c.gpu_s)}</b></span>
+ ${c.shared?'<small>Shared allocation. Includes both models and counts once in the total.</small>':''}</div>`;
+}
+function costCard(){
+ const u=data.usage||{},t=u.tokens;
+ const tokens=t&&[t.fresh,t.output,t.cached,t.at].every(x=>Number.isSafeInteger(x)&&x>=0);
+ const count=n=>n.toLocaleString('en-US');
+ const total=tokens?t.fresh+t.output+t.cached:0;
+ return `<section class="panel costs"><div class="section-heading"><h2>Round usage</h2><small>All models</small></div>
+ <div class="cost-items">
+ <div><span>Elapsed time</span><strong>${duration(u.wall_s)}</strong></div>
+ <div><span>GPU-hours</span><strong>${hours(u.gpu_s)}</strong></div></div>
+ <p>Includes ${hours(u.prior_gpu_s)} GPU-hours from earlier attempts. Queue time uses no GPUs.</p>
+ <div class="tokens"><div class="between"><b>Codex tokens</b><strong>${tokens?count(total):'Unavailable'}</strong></div>
+ ${tokens?`<div class="token-bar" aria-hidden="true">${[t.cached,t.fresh,t.output].map(v=>`<i style="flex-grow:${v}"></i>`).join('')}</div>
+ ${['Cached input','New input','Output'].map((name,i)=>`<div class="between token-row"><span>${name}</span><b>${count([t.cached,t.fresh,t.output][i])}</b></div>`).join('')}
+ <p>Main thread since this round began. Excludes subagents. Updated ${hour(t.at)} PT.</p>`:'<p>No usage receipt for this snapshot.</p>'}
+ </div></section>`;
+}
+function todoPlan(rows){
+ const cards=rows.slice().sort(byCard).map(r=>({r,...VgxReview.evaluate(r,groupState(r))}));
+ const chip=({r,delta,group,worst,pairs})=>{
+   let label=VgxReview.phase(r);
+   const cost=costOf(r);
+   if(cost&&group==='open')label+=' · '+duration(groupState(r)==='waiting'?cost.wait_s:cost.run_s);
+   if(group==='single')label=num(r.arms.at(-1).median,2)+' s';
+   if(group==='paired')label=delta===0?'No change':num(Math.abs(delta),2)+'% '+(delta<0?'less':'more')+' time';
+   if(group==='blocked')label='Check failure';
+   const tip=worst>=0&&pairs[worst].psnr<0?`Check sample ${worst+1} · ΔPSNR ${sign(pairs[worst].psnr,4)} dB`:'Open experiment review';
+   return `<a href="#review/${cellId(r)}" title="${tip}">${model(r.model)} ${card(r)} <span>${html(label)}</span></a>`;
+ };
+ const list=[];
+ const add=(name,description,items)=>{if(items.length)list.push([name,description,items.map(chip).join('')])};
+ const open=cards.filter(t=>t.group==='open'||t.group==='blocked');
+ add(open.some(t=>t.group==='blocked')?'Resolve failed runs':'Finish the current tests',
+  open.some(t=>t.group==='blocked')?'Check the failed stage before another run.':'Each version needs three videos and a quality score. Open a run to see its progress.', open);
+ add('Measure the missing baselines','Run the original Omni version on the same GPUs to find out whether the change helped.',cards.filter(t=>t.group==='single'));
+ add('Check quality and repeat the comparison','The percentages compare two Omni versions. Check the flagged samples, restart the service and run the candidate first.',cards.filter(t=>t.group==='paired'));
+ list.push(['Compare with SGLang','Run both engines on the same GPUs and inputs after the quality check. Only the earlier H200 tests have this comparison.','<a href="#compare">H200 results →</a><a href="#vgx">Public VGX results →</a>']);
+ return `<section class="panel todo-plan"><div class="section-heading"><h2>What to do next</h2><small>In priority order</small></div>
+ <ol>${list.map(([label,body,links],i)=>`<li><span class="todo-number">${i+1}</span><div><h3>${label}</h3><p>${body}</p><div class="todo-links">${links}</div></div></li>`).join('')}</ol></section>`;
+}
 function liveView(){
  const rows=data.experiments.filter(selected);
  const pairs=data.pairs.filter(selected);
- return title('推理优化总览','第二轮 <i>·</i> BF16 <i>·</i> 并发 1 <i>·</i> 端到端时延',tabs('filter',models,state.filter))+
- progressOverview(rows)+`<div class="overview-columns">${shortlist(rows)}
+ return title('Optimization progress','Beat SGLang on video latency while preserving picture and audio quality.',tabs('filter',models,state.filter))+
+ progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(rows)}${costCard()}</div>
+ <div class="overview-columns">${shortlist(rows)}
  <aside class="rail">${pairs.length?`<section class="panel head-to-head">
- <div class="section-heading"><h2>Omni 与 SGLang</h2><span class="meta">同卡 · 20 条</span></div>
+ <div class="section-heading"><h2>Omni vs SGLang</h2><span class="meta">Earlier · 20 samples</span></div>
  ${pairs.map(compactPair).join('')}
- <div class="footnote">按 SGLang 中位数计算时延变化。点击查看逐条对照。</div></section>`:''}
+ <div class="footnote">Both engines ran on the same H200 GPUs. A negative change means Omni took less time. Open a result to see each sample.</div></section>`:''}
  ${followups(rows)}${privateNotes()}</aside></div>`;
 }
 function bars(p,scope){
  const d=p[scope],isChosen=state.which===p.model;
- const label=scope==='full'?'完整 20 条':'前三条';
+ const label=scope==='full'?'All 20':'First 3';
  return `<button class="panel pair pick-pair ${isChosen?'selected':''}" data-key="which" data-value="${p.model}" aria-pressed="${isChosen}">
- <span class="pair-top"><b>${model(p.model)} <span>H200 ×${p.cards}</span></b>${d?`<strong class="${d.gap<0?'good':d.gap>0?'bad':''}">${sign(d.gap,3)}%</strong>`:tag('amber','待验收')}</span>
+ <span class="pair-top"><b>${model(p.model)} <span>H200 ×${p.cards}</span></b>${d?`<strong class="${d.gap<0?'good':d.gap>0?'bad':''}">${sign(d.gap,3)}%</strong>`:tag('amber','Unverified')}</span>
  <span class="pair-scores"><span>Omni <b>${d?num(d.omni)+' s':p.omni_done+'/20'}</b></span><span>SGLang <b>${d?num(d.sgl)+' s':p.sgl_done+'/20'}</b></span></span>
- <span class="pair-foot">${label}${d?' · Omni 有 '+d.faster+' 条时延更低':''}</span>
+ <span class="pair-foot">${label}${d?' · Omni faster on '+d.faster+' samples':''}</span>
  </button>`;
 }
 function qualitySummary(rows){
  const deltas=rows.map(r=>r.psnr_delta).filter(Number.isFinite);
  if(!rows.length||deltas.length!==rows.length)return '';
- return `<p class="quality-note">Omni 的参考 PSNR 有 ${deltas.filter(v=>v>0).length}/${deltas.length} 条更高，最低差值为 ${sign(Math.min(...deltas),3)} dB。</p>`;
+ return `<p class="quality-note">Omni scored higher on ${deltas.filter(v=>v>0).length}/${deltas.length} samples. Lowest PSNR difference ${sign(Math.min(...deltas),3)} dB.</p>`;
 }
 
 function pairView(){
@@ -182,16 +235,16 @@ function pairView(){
  const short=state.scope==='prefix';
  const rows=p.cases.slice(0,short?3:20).map(r=>({...r,saved:dual(r.sgl,r.omni)?r.sgl-r.omni:null}));
  const max=Math.max(.01,...rows.map(r=>Math.abs(r.saved||0)));
- const scope=tabs('scope',[['full','完整 20 条'],['prefix','前三条']],state.scope);
- return title('H200 同卡对照','相同硬件、输入和种子 <i>·</i> 提交至媒体下载完成 <i>·</i> 秒',scope)+
+ const scope=tabs('scope',[['full','All 20'],['prefix','First 3']],state.scope);
+ return title('Omni vs SGLang on H200','Same GPUs, inputs and seeds <i>·</i> Request to media download <i>·</i> s',scope)+
  `<div class="pair-grid">${data.pairs.map(z=>bars(z,state.scope,true)).join('')}</div>
- <section class="panel space"><div class="heading"><h2>${model(p.model)} · H200 ×${p.cards}</h2><span class="meta">逐条对照 · 秒</span></div>
- <div class="padded"><p>Omni ${p.omni_done}/20　SGLang ${p.sgl_done}/20　${p.verified?'完整计分与运行日志已核验':'完整成绩待验收'}</p>${qualitySummary(rows)}</div>
- <div class="case-grid table-head"><span>样本</span><span class="right">Omni</span><span class="right">SGLang</span><span class="center">更慢　/　更快</span><span class="right">节省 (s)</span><span class="right">ΔPSNR</span></div>
+ <section class="panel space"><div class="heading"><h2>${model(p.model)} · H200 ×${p.cards}</h2><span class="meta">Per sample · seconds</span></div>
+ <div class="padded"><p>Omni ${p.omni_done}/20  SGLang ${p.sgl_done}/20  ${p.verified?'Scores and logs verified':'Verification pending'}</p>${qualitySummary(rows)}</div>
+ <div class="case-grid table-head"><span>Sample</span><span class="right">Omni</span><span class="right">SGLang</span><span class="center">Slower / Faster</span><span class="right">Saved (s)</span><span class="right">ΔPSNR</span></div>
  ${rows.map((r,i)=>`<div class="case-grid"><span>${String(i+1).padStart(2,'0')}</span><span class="right">${num(r.omni)}</span><span class="right">${num(r.sgl)}</span>
  <span class="diverge">${r.saved!==null?`<i class="${r.saved<0?'neg':''}" style="${r.saved<0?'right':'left'}:50%;width:${Math.abs(r.saved)*50/max}%"></i>`:''}</span>
  <b class="right ${r.saved<0?'bad':r.saved>0?'good':''}">${sign(r.saved,3)}</b><span class="right">${sign(r.psnr_delta,2)}</span></div>`).join('')}
- <div class="footnote">节省时间为 SGLang 减去 Omni。ΔPSNR 为 Omni 减去 SGLang 的参考视频分数，单位 dB。前三条仅用于快速筛选。</div></section>`;
+ <div class="footnote">Time saved is SGLang minus Omni. ΔPSNR is Omni minus SGLang against the same reference, in dB. The first three samples are for screening only.</div></section>`;
 }
 
 const cellId=r=>[r.model,r.gpu,r.cards].join('-');
@@ -201,13 +254,13 @@ function seriesFor(rows){
  const r=candidates.find(r=>cellId(r)===state.series);
  const series=!r?journey.find(j=>j.model===state.study&&j.scope===+state.samples):{
     model:r.model,gpu:r.gpu,cards:r.cards,scope:3,live:true,
-    points:r.arms.map((a,i)=>({stage:'P4',title:i?experimentNames[cellId(r)][0]:'本轮基线',note:i?experimentNames[cellId(r)][1]:'相同物理卡、输入和预热流程。',repeat:false,seconds:a.median,psnr:a.psnr,at:null}))
+    points:r.arms.map((a,i)=>({stage:'P4',title:i?experimentNames[cellId(r)][0]:'Current baseline',note:i?experimentNames[cellId(r)][1]:'Same GPUs, inputs and warmup procedure.',repeat:false,seconds:a.median,psnr:a.psnr,at:null}))
  };
  return {series,options:tabs('series',choices,r?cellId(r):'history')};
 }
 const pointNumber=i=>String(i+1).padStart(2,'0');
 function sinceStart(v){
- return Math.abs(v)>0&&Math.abs(v)<.005?'变化不到 0.01%':sign(v)+'%';
+ return Math.abs(v)>0&&Math.abs(v)<.005?'Under 0.01% change':sign(v)+'%';
 }
 function cumulative(series){
  const pts=series.points,first=pts[0].seconds;
@@ -226,15 +279,15 @@ function cumulative(series){
  const chosen=pts[sel],latest=pts.at(-1), top=pts[best.indexOf(peak)];
  const metric=(name,value,extra,cls='')=>`<div><span>${name}</span><b class="number ${cls}">${value}</b><small>${extra}</small></div>`;
  return `<section class="panel evolution">
-  <div class="section-heading"><h2>${model(series.model)} · ${card(series)} <small>累计时延降幅</small></h2>
-   ${series.live?'<span class="meta">3 条 · 同卡双版本</span>':tabs('samples',[['20','完整 20 条'],['3','前三条']],state.samples)}</div>
+  <div class="section-heading"><h2>${model(series.model)} · ${card(series)} <small>Cumulative latency reduction</small></h2>
+   ${series.live?'<span class="meta">3 samples per version · Same GPUs</span>':tabs('samples',[['20','All 20'],['3','First 3']],state.samples)}</div>
   <div class="trend-stats">
-   ${metric('初始基线',num(first)+' s',pts[0].stage+' · 首版')}
-   ${metric('最新实测',num(latest.seconds)+' s',latest.stage+(latest.repeat?' · 复测':' · 候选'))}
-   ${metric('最新累计降幅',num(gains.at(-1),2)+'%',`${first>=latest.seconds?'节省':'增加'} ${num(Math.abs(first-latest.seconds))} s`,gains.at(-1)>=0?'good':'bad')}
-   ${metric('历史最大降幅',num(peak,2)+'%',`${top.stage} · ${num(top.seconds)} s`)}
+   ${metric('Baseline',num(first)+' s',pts[0].stage+' · First run')}
+   ${metric('Latest run',num(latest.seconds)+' s',latest.stage+(latest.repeat?' · Retest':' · Candidate'))}
+   ${metric('Current reduction',num(gains.at(-1),2)+'%',`${first>=latest.seconds?'Saved':'Added'} ${num(Math.abs(first-latest.seconds))} s`,gains.at(-1)>=0?'good':'bad')}
+   ${metric('Best reduction',num(peak,2)+'%',`${top.stage} · ${num(top.seconds)} s`)}
   </div>
-  <div class="chart-key"><span>较首版降幅</span><span>截至当次的最佳值</span><span>按实测顺序</span></div>
+  <div class="chart-key"><span>Reduction vs. baseline</span><span>Best so far</span><span>In run order</span></div>
   <div class="trend-plot">
    ${ticks.map(g=>`<div class="tick" style="top:${y(g)}%"><span>${g}%</span></div>`).join('')}
    <svg class="trend-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -242,25 +295,25 @@ function cumulative(series){
     <polyline points="${curve}" fill="none" stroke="var(--omni)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
     <path d="${record}" fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>
    </svg>
-   ${pts.map((p,i)=>`<button class="chart-point" aria-label="${pointNumber(i)} ${html(p.title)}，降幅 ${num(gains[i],2)}%" aria-pressed="${sel===i}" data-key="point" data-value="${i}" style="left:${x(i)}%;top:${y(gains[i])}%"><span></span></button>
+   ${pts.map((p,i)=>`<button class="chart-point" aria-label="${pointNumber(i)} ${html(p.title)}, reduction ${num(gains[i],2)}%" aria-pressed="${sel===i}" data-key="point" data-value="${i}" style="left:${x(i)}%;top:${y(gains[i])}%"><span></span></button>
     <span class="x-tick ${sel===i?'chosen':''}" style="left:${x(i)}%">${pointNumber(i)}</span>`).join('')}
   </div>
-  <div class="trend-selected" aria-live="polite"><span><b>${pointNumber(sel)}　${html(chosen.title)}</b> · ${num(chosen.seconds)} s</span>
-    <span>较首版 ${sinceStart(-gains[sel])}　${Number.isFinite(chosen.psnr)?'PSNR '+num(chosen.psnr,2)+' dB':''}</span></div>
-  <div class="footnote">累计降幅 = 1 − 本次中位数 ÷ 首版中位数。${series.live?'当前为同卡双版本三条短测。':series.model==='h3'?'末次换机复测，部分版本是独立分支。':'不同阶段使用过不同的物理卡。'}${series.live?'':'跨节点差异也会影响时延，不能将各次收益相加。'}</div>
+  <div class="trend-selected" aria-live="polite"><span><b>${pointNumber(sel)}  ${html(chosen.title)}</b> · ${num(chosen.seconds)} s</span>
+    <span>vs. baseline ${sinceStart(-gains[sel])}  ${Number.isFinite(chosen.psnr)?'PSNR '+num(chosen.psnr,2)+' dB':''}</span></div>
+  <div class="footnote">Reduction = 1 − current median ÷ first median. ${series.live?'Each version ran three inputs on the same GPUs.':series.model==='h3'?'Some builds used separate branches. The last retest ran on another node.':'GPU sets varied between stages.'}${series.live?'':' Hardware affects latency. Gains do not add up.'}</div>
  </section>`;
 }
 const experimentNames={
- 'h3-A100-8':['采样同步','TP2 / U4，比较同步补丁前后'],
- 'h3-H200-8':['八卡注意力','U8，移除四卡专用的收集步骤'],
- 'h3-B200-8':['采样同步','TP1 / U8，检查八卡回归'],
- 'wan22-B300-4':['四卡运行时升级','CFG2 / U2，稳定版与开发版'],
- 'wan22-B300-8':['八卡运行时升级','CFG2 / U4，稳定版与开发版'],
- 'wan22-B200-8':['八卡运行时升级','CFG2 / U4，稳定版与开发版'],
- 'wan22-H100-8':['显式编译','CFG2 / U4，检查注意力内核']
+ 'h3-A100-8':['Sampler sync','TP2 / U4 · With and without the sync patch'],
+ 'h3-H200-8':['8-GPU attention','U8 · Skip the gather step specific to four GPUs'],
+ 'h3-B200-8':['Sampler sync','TP1 / U8 · Check for eight-GPU regressions'],
+ 'wan22-B300-4':['4-GPU runtime upgrade','CFG2 / U2 · Stable vs. development build'],
+ 'wan22-B300-8':['8-GPU runtime upgrade','CFG2 / U4 · Stable vs. development build'],
+ 'wan22-B200-8':['8-GPU runtime upgrade','CFG2 / U4 · Stable vs. development build'],
+ 'wan22-H100-8':['Explicit compilation','CFG2 / U4 · Check attention kernels']
 };
 function runningCard(r){
- const [name,note]=experimentNames[cellId(r)]||['端到端短测','每个版本测三条'];
+ const [name,note]=experimentNames[cellId(r)]||['Short end-to-end test','3 inputs per version'];
  const candidate=r.arms.find(a=>a.name!=='base'),base=r.arms.find(a=>a.name==='base');
  const d=baselineChange(r.arms);
  const k=rowId(r),open=k===state.opened;
@@ -269,9 +322,10 @@ function runningCard(r){
  <span class="between"><b>${model(r.model)} · ${card(r)}</b>${statusPill(r)}</span>
  <strong>${html(name)}</strong><span class="case-note">${html(note)}</span>
  <span class="between run-value"><b>${base?num(base.median)+' / ':''}${num(candidate?.median)} s</b>
- ${d!==null?`<span class="difference ${d<0?'gain':d>0?'loss':''}">${sign(d)}%</span>`:`<small>${base?'待对照':'仅候选'}</small>`}</span>
- <span class="between case-meter"><span>${segments(r.done,r.total,true)} ${r.done}/${r.total} 条</span>
- <span>${Number.isFinite(candidate?.psnr)?'PSNR '+num(candidate.psnr,2)+' dB':'待评分'}　${open?'−':'+'}</span></span>
+ ${d!==null?`<span class="difference ${d<0?'gain':d>0?'loss':''}">${sign(d)}%</span>`:`<small>${base?'Pending':'Candidate only'}</small>`}</span>
+ <span class="between case-meter"><span>${segments(r.done,r.total,true)} ${r.done}/${r.total}</span>
+ <span>${Number.isFinite(candidate?.psnr)?'PSNR '+num(candidate.psnr,2)+' dB':'Unscored'}  ${open?'−':'+'}</span></span>
+ ${costOf(r)?`<small class="card-time">Queue ${duration(costOf(r).wait_s)} · Run ${duration(costOf(r).run_s)}${costOf(r).shared?' · shared':''}</small>`:''}
  </button>${open?details(r):''}</article>`;
 }
 function caseView(){
@@ -279,18 +333,18 @@ function caseView(){
  const {series,options}=seriesFor(rows);
  const pts=series.points;
  const sel=state.point==='last'?pts.length-1:Number(state.point);
- return title('优化案例','端到端时延中位数 <i>·</i> BF16 <i>·</i> 并发 1',tabs('study',models.slice(1),state.study))+
- options.replace('class="switch"','class="switch series-options"')+cumulative(series)+`<div class="cases-header"><h2>本轮更新</h2><span>每版 3 条 · 基线 / 候选 · 通过评分的双版本可切换到上方趋势图</span></div>
+ return title('Optimization cases','Median end-to-end latency <i>·</i> BF16 <i>·</i> Concurrency 1',tabs('study',models.slice(1),state.study))+
+ options.replace('class="switch"','class="switch series-options"')+cumulative(series)+`<div class="cases-header"><h2>Current tests</h2><span>3 inputs per version · Baseline / candidate · Scored pairs appear in the chart selector</span></div>
  <div class="case-cards current-cards">${rows.map(runningCard).join('')}</div>
- <div class="cases-header"><h2>优化记录</h2><span>${card(series)} · ${series.scope===20?'完整 20 条':'前三条'} · 选择卡片定位趋势点</span></div>
+ <div class="cases-header"><h2>Run history</h2><span>${card(series)} · ${series.scope===20?'All 20':'First 3'} · Select a card to locate it on the chart</span></div>
  <div class="case-cards historical">${pts.map((p,i)=>{
   const change=100*(p.seconds/pts[0].seconds-1);
   const quality=dual(p.psnr,pts[0].psnr)?p.psnr-pts[0].psnr:null;
   return `<button class="panel historic" aria-pressed="${i===sel}" data-key="point" data-value="${i}">
-   <span class="between"><span class="stage-id">${pointNumber(i)} · ${p.stage}${p.repeat?' · 复测':''}</span><small>${p.at?p.at.slice(5):'本轮'}</small></span>
+   <span class="between"><span class="stage-id">${pointNumber(i)} · ${p.stage}${p.repeat?' · Retest':''}</span><small>${p.at?p.at.slice(5):'Current'}</small></span>
    <strong>${html(p.title)}</strong><span class="case-note">${html(p.note)}</span>
-   <span class="between run-value"><b>${num(p.seconds)} s</b>${i?`<span class="difference ${change<0?'gain':change>0?'loss':''}">${sinceStart(change)}</span>`:'<small>初始基线</small>'}</span>
-   <span class="case-psnr">${quality===null?'暂无参考评分':`PSNR ${num(p.psnr,2)} dB${i?' · 较首版 '+sign(quality,2)+' dB':''}`}</span>
+   <span class="between run-value"><b>${num(p.seconds)} s</b>${i?`<span class="difference ${change<0?'gain':change>0?'loss':''}">${sinceStart(change)}</span>`:'<small>Baseline</small>'}</span>
+   <span class="case-psnr">${quality===null?'No reference score':`PSNR ${num(p.psnr,2)} dB${i?' · vs. baseline '+sign(quality,2)+' dB':''}`}</span>
    </button>`;
  }).join('')}</div>`;
 }
@@ -332,39 +386,39 @@ function boardTime(){
  const stale=Date.now()-at>3600000;
  const failed=boardState==='failed',pending=boardState==='waiting'||boardState==='fetching';
  $('live').className=stale||failed?'warn':'ok';
- $('live').textContent=failed?'保留快照':stale?'榜单延迟':pending?'检查榜单':'榜单同步';
+ $('live').textContent=failed?'Saved data':stale?'Delayed':pending?'Checking':'Up to date';
  $('time').textContent=hour(at/1000)+' PT';
- $('foot').textContent='榜单核验时间 '+publicBoard.at.slice(0,16).replace('T',' ')+' UTC · 约每 15 分钟检查上游';
+ $('foot').textContent='Verified '+publicBoard.at.slice(0,16).replace('T',' ')+' UTC · Scheduled every 15 min';
  const warnings=[];
- if(failed||stale)warnings.push('最新榜单暂未同步，显示最近一次通过校验的榜单。');
- if(offline||(!data.terminal&&Math.abs(Date.now()/1000-data.at)>420))warnings.push('本地实验进度可能延迟。');
- $('warning').textContent=warnings.join('　');
+ if(failed||stale)warnings.push('Refresh delayed. Showing the last verified leaderboard.');
+ if(offline||(!data.terminal&&Math.abs(Date.now()/1000-data.at)>420))warnings.push('Local test progress may be delayed.');
+ $('warning').textContent=warnings.join('  ');
  $('warning').hidden=!warnings.length;
 }
 function matchedPoint(r){
  const pair=data.pairs.find(p=>p.model===r.model&&r.gpu==='H200'&&p.cards===r.cards);
  const ex=data.experiments.find(e=>cellId(e)===cellId(r));
- if(pair?.verified)return {category:'complete',label:'同卡完成',description:'两端均已核验 20 条',pair};
+ if(pair?.verified)return {category:'complete',label:'Paired',description:'20 verified samples per engine on the same GPUs',pair};
  if(ex){
-  if(groupState(ex)==='scored')return {category:'complete',label:'短测完成',description:'Omni · '+ex.done+'/'+ex.total+' 条实测',ex};
-  if(groupState(ex)==='error')return {category:'problem',label:'待复核',description:'运行异常，等待复核',ex};
-  if(groupState(ex)==='waiting')return {category:'waiting',label:'排队中',description:'等待资源分配',ex};
-  return {category:'running',label:'进行中',description:'实测 '+ex.done+'/'+ex.total+' 条',ex};
+  if(groupState(ex)==='scored')return {category:'complete',label:'Scored',description:'Omni · '+ex.done+'/'+ex.total+' timed requests',ex};
+  if(groupState(ex)==='error')return {category:'problem',label:'Review',description:'Run failed. Check the results.',ex};
+  if(groupState(ex)==='waiting')return {category:'waiting',label:'Queued',description:'Waiting for GPUs',ex};
+  return {category:'running',label:'Running',description:'Timing '+ex.done+'/'+ex.total+' requests',ex};
  }
- return {category:'unstarted',label:r.gpu==='MI355X'?'需 ROCm':'未测试',description:r.gpu==='MI355X'?'需 ROCm 环境，本轮未测试':'本轮未安排端到端测试'};
+ return {category:'unstarted',label:r.gpu==='MI355X'?'Needs ROCm':'Untested',description:r.gpu==='MI355X'?'Requires ROCm. No local run this round.':'No end-to-end test scheduled this round.'};
 }
 function pointSummary(rows){
  const statuses=rows.map(r=>matchedPoint(r).category);
- const labels=[['complete','已测'],['running','进行中'],['waiting','排队'],['problem','待复核'],['unstarted','未测']];
- return `<div class="point-summary"><span>本地状态 · ${rows.length} 个点</span>${labels.map(([c,s])=>{
+ const labels=[['complete','Tested'],['running','Running'],['waiting','Queued'],['problem','Review'],['unstarted','Untested']];
+ return `<div class="point-summary"><span>Local status · ${rows.length} configurations</span>${labels.map(([c,s])=>{
   const n=statuses.filter(v=>v===c).length;
   return n?`<span class="coverage ${c}">${s} <b>${n}</b></span>`:'';
- }).join('')}<span class="meta">进度 ${hour(data.at)} PT</span></div>`;
+ }).join('')}<span class="meta">Updated ${hour(data.at)} PT</span></div>`;
 }
 function localLink(r){
  const item=matchedPoint(r);
- const button=item.pair?`<button class="plain" data-whole="${r.model}">查看同卡对照</button>`:
-  item.ex?`<button class="plain" data-jump="${html(rowId(item.ex))}">查看本轮详情</button>`:'';
+ const button=item.pair?`<button class="plain" data-whole="${r.model}">Compare engines</button>`:
+  item.ex?`<button class="plain" data-jump="${html(rowId(item.ex))}">View local test</button>`:'';
  return `<div class="local-status"><span class="coverage ${item.category}">${item.label}</span><p>${item.description}</p>${button}</div>`;
 }
 
@@ -377,47 +431,48 @@ function publicView(){
  const present=rows.filter(r=>gap(r)!==null);
  const chosen=rows.find(r=>cellId(r)===state.cell)||rows[0];
  const version=(r,n)=>{
-  if(!r)return '<div><h3>'+n+'</h3><p>暂无同口径数据</p></div>';
-  return `<div><h3>${n}</h3><b>${num(r[k],2)}</b><small>${unit}</small><p>${html(r.date)}<br>TP${html(r.tp)} / U${html(r.u)}<br><code>${html(r.version)}</code><br>${r.qualified?'发布合格':'发布待验收'}</p>
-  <a href="https://github.com/SemiAnalysisAI/InferenceX/actions/runs/${encodeURIComponent(r.run)}" target="_blank" rel="noreferrer">查看运行</a></div>`;
+  if(!r)return '<div><h3>'+n+'</h3><p>No comparable data</p></div>';
+  return `<div><h3>${n}</h3><b>${num(r[k],2)}</b><small>${unit}</small><p>${html(r.date)}<br>TP${html(r.tp)} / U${html(r.u)}<br><code>${html(r.version)}</code><br>${r.qualified?'Release qualified':'Release pending'}</p>
+  <a href="https://github.com/SemiAnalysisAI/InferenceX/actions/runs/${encodeURIComponent(r.run)}" target="_blank" rel="noreferrer">View run</a></div>`;
  };
  const cell=r=>{
-  if(!r)return '<div class="cell unlisted">无榜单</div>';
+  if(!r)return '<div class="cell unlisted">Unlisted</div>';
   const g=gap(r),color=better(g)?'var(--green)':'var(--coral)';
   const active=chosen===r, point=matchedPoint(r);
-  return `<button aria-pressed="${active}" class="cell ${active?'active':''}" data-key="cell" data-value="${cellId(r)}" aria-label="${model(r.model)} ${card(r)} ${point.label} ${g===null?'单侧数据':sign(g)+'%'}"
+  return `<button aria-pressed="${active}" class="cell ${active?'active':''}" data-key="cell" data-value="${cellId(r)}" aria-label="${model(r.model)} ${card(r)} ${point.label} ${g===null?'Incomplete pair':sign(g)+'%'}"
   style="${g!==null?'color:'+color+';background:color-mix(in srgb,'+color+' '+Math.min(22,5+Math.abs(g)*.62)+'%,var(--white))':''}">
-  <b>${g===null?r.omni&&r.sgl?'未核验':'缺一侧':sign(g)+'%'}</b><small>${num(r.omni?.[k],2)} / ${num(r.sgl?.[k],2)}</small><span class="coverage ${point.category}">${point.label}</span></button>`;
+  <b>${g===null?r.omni&&r.sgl?'Unverified':'One side':sign(g)+'%'}</b><small>${num(r.omni?.[k],2)} / ${num(r.sgl?.[k],2)}</small><span class="coverage ${point.category}">${point.label}</span></button>`;
  };
  const matrix=[];
  for(const m of ['h3','wan22']){
   const subset=rows.filter(r=>r.model===m);
   const comparable=subset.filter(r=>gap(r)!==null);
-  matrix.push(`<div class="matrix-group">${logo({model:m})}<small>Omni 领先 ${comparable.filter(r=>better(gap(r))).length} / ${comparable.length}</small></div>`);
+  matrix.push(`<div class="matrix-group">${logo({model:m})}<small>Omni leads ${comparable.filter(r=>better(gap(r))).length} / ${comparable.length}</small></div>`);
   for(const gpu of hardware){
    matrix.push(`<div class="model-head">${html(gpu)}</div>`+
     [1,2,4,8].map(n=>cell(subset.find(r=>r.gpu===gpu&&r.cards===n))).join(''));
   }
  }
- return title('VGX 榜单与测试点','榜单核验 '+html(publicBoard.at.slice(0,16).replace('T',' '))+' UTC <i>·</i> BF16 <i>·</i> 并发 1',
+ return title('VGX leaderboard','Verified '+html(publicBoard.at.slice(0,16).replace('T',' '))+' UTC <i>·</i> BF16 <i>·</i> Concurrency 1',
  tabs('metric',Object.entries(metrics).map(([key,v])=>[key,v[0]]),k))+pointSummary(rows)+
- `<div class="cols"><div class="panel"><div class="heading"><h2>${label} · ${unit}</h2><div class="legend"><b class="good">Omni 领先 ${present.filter(r=>better(gap(r))).length} / ${present.length}</b><span>${up?'越高':'越低'}越好</span></div></div>
- <div class="matrix"><span></span>${[1,2,4,8].map(n=>'<div class="colhead">'+n+' 卡</div>').join('')}${matrix.join('')}</div>
- <div class="footnote">差距 = Omni ÷ SGLang − 1。数值依次为 Omni / SGLang。未测试指本轮尚无端到端结果，无榜单表示没有匹配的公开记录。</div></div>
+ `<div class="cols"><div class="panel"><div class="heading"><h2>${label} · ${unit}</h2><div class="legend"><b class="good">Omni leads ${present.filter(r=>better(gap(r))).length} / ${present.length}</b><span>${up?'Higher':'Lower'} is better</span></div></div>
+ <div class="matrix"><span></span>${[1,2,4,8].map(n=>'<div class="colhead">'+n+' × GPU</div>').join('')}${matrix.join('')}</div>
+ <div class="footnote">Gap = Omni ÷ SGLang − 1. Values show Omni / SGLang. Untested means no local result this round. Unlisted means no matching public result.</div></div>
  <aside class="panel focus"><div class="heading"><h2>${model(chosen.model)} · ${card(chosen)}</h2>
- ${gap(chosen)===null?tag('grey','缺少配对'):`<span class="tag ${better(gap(chosen))?'green':'red'}">${sign(gap(chosen))}%</span>`}</div>
+ ${gap(chosen)===null?tag('grey','No pair'):`<span class="tag ${better(gap(chosen))?'green':'red'}">${sign(gap(chosen))}%</span>`}</div>
  <div class="padded"><p>${label} · ${unit}</p><div class="vers">${version(chosen.omni,'Omni')}${version(chosen.sgl,'SGLang')}</div>
-   ${chosen.layout||!chosen.sgl||!chosen.omni?'':'<div class="note">两端的并行配置不同。</div>'}
- ${localLink(chosen)}<p>数值取自双方最新的 20 条公开测量。节点和版本可能不同。格内状态来自本轮本地实验，不参与榜单计算。</p>
+   ${chosen.layout||!chosen.sgl||!chosen.omni?'':'<div class="note">Parallel settings differ between engines.</div>'}
+ ${localLink(chosen)}<p>Each engine uses its latest 20-sample public run. Hardware and versions may differ. Local status labels do not affect rankings.</p>
  <p class="space"><a href="https://inferencex.semianalysis.com/vgx" target="_blank" rel="noreferrer">InferenceX VGX</a></p></div></aside></div>`;
 }
+
 function draw(){
  if(state.view==='public')pullBoard();
  const focused=document.activeElement;
  const oldKey=focused?.dataset?.key||null,oldVal=focused?.dataset?.value,oldRun=focused?.dataset?.open;
  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.view===state.view);b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false')});
  $('screen').innerHTML=state.view==='live'?liveView():state.view==='cases'?caseView():
-   state.view==='review'?VgxReview.render(data,state,{html,num,sign,card,model,title,tag,tabs,groupState,experimentNames,byCard}):
+   state.view==='review'?VgxReview.render(data,state,{html,num,sign,card,model,title,tag,tabs,groupState,experimentNames,byCard,allocation}):
    state.view==='pairs'?pairView():publicView();
  if(oldKey||oldRun){
   const btn=[...$('screen').querySelectorAll('button')].find(el=>
@@ -430,11 +485,11 @@ function fresh(){
  if(state.view==='public'&&publicBoard){boardTime();return}
  const stale=!data.terminal && Date.now()/1000 - data.at > 420;
  const notes=[];
- if (offline) notes.push('暂时无法取得最新结果，已保留最近一次快照。');
- else if(stale) notes.push('数据更新延迟。请以最后采集时间为准。');
- if(data.warning)notes.push('部分数据暂未同步。');
- if(data.experiments.some(r=>r.state==='error'))notes.push('部分配置需要复核。');
- const label=data.terminal?'已结束':offline?'离线快照':stale?'更新延迟':!synced?'连接中':data.warning?'部分同步':'实时更新';
+ if (offline) notes.push('Live results unavailable. Showing the latest snapshot.');
+ else if(stale) notes.push('Updates delayed. Check the snapshot time.');
+ if(data.warning)notes.push('Some metrics are unavailable.');
+ if(data.experiments.some(r=>r.state==='error'))notes.push('Some runs need review.');
+ const label=data.terminal?'Finished':offline?'Offline':stale?'Delayed':!synced?'Connecting':data.warning?'Partial':'Live';
  $('live').textContent=label;
  $('live').className=notes.length?'warn':'ok';
  $('time').textContent=hour(data.at)+' PT';
@@ -442,7 +497,7 @@ function fresh(){
  $('warning').textContent=notes.join(' ');
  $('warning').hidden=!notes.length;
  const date=new Date(data.at*1000).toLocaleDateString('sv-SE',{timeZone:'America/Los_Angeles'});
- $('foot').textContent='数据时间 '+date+' '+hour(data.at)+' PT · '+(data.terminal?'采集结束':'每 30 秒检查更新');
+ $('foot').textContent='Updated '+date+' '+hour(data.at)+' PT · '+(data.terminal?'Final snapshot':'Checks every 30 seconds');
 }
 function valid(d){
  return Number.isSafeInteger(d?.at)&&typeof d.terminal==='boolean'&&typeof d.warning==='boolean'&&
@@ -472,8 +527,11 @@ async function pull(manual=false){
  finally{clearTimeout(timeout);pending=false;fresh();setTimeout(()=>$('refresh').classList.remove('busy'),350)}
 }
 window.addEventListener('hashchange',()=>{
- state.view=viewFromURL();state.trial=trialFromURL();state.reviewFilter='all';draw();
+ state.view=viewFromURL();state.trial=trialFromURL();state.reviewFilter='all';
+ if(state.view==='pairs'){state.which=state.filter==='wan22'?'wan22':'h3';state.scope='full'}
+ draw();
  if(state.trial)document.querySelector('.trial-detail')?.scrollIntoView({block:innerWidth<=820?'start':'nearest'});
+ else window.scrollTo(0,0);
 });
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');
