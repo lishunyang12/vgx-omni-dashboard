@@ -1,0 +1,43 @@
+name: Refresh VGX
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: vgx-reference
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Check aggregation logic
+        run: python3 -B -m unittest discover -s scripts -p test_refresh_vgx.py
+      - name: Read previous public results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/leaderboard.json?ref=vgx" > "$RUNNER_TEMP/old.json"
+          jq -r .content "$RUNNER_TEMP/old.json" | base64 -d > "$RUNNER_TEMP/previous.json"
+      - name: Check InferenceX history and build a validated snapshot
+        run: |
+          python3 -B scripts/refresh_vgx.py --previous "$RUNNER_TEMP/previous.json" --output "$RUNNER_TEMP/new.json"
+      - name: Publish only the validated public metrics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -n --arg sha "$(jq -r .sha "$RUNNER_TEMP/old.json")" \
+            --rawfile body "$RUNNER_TEMP/new.json" \
+            '{sha:$sha,branch:"vgx",message:"Refresh verified VGX measurements",content:($body|@base64)}' |
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/leaderboard.json" --input - --jq .commit.sha
