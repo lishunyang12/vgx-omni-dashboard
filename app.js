@@ -24,7 +24,9 @@ const tag=(cls,label)=>`<span class="status ${cls}"><i class="dot"></i>${html(la
 const title=(label,subtitle,actions='')=>`<div class="title"><div><h1>${label}</h1><div class="title-info">${subtitle}</div></div><div class="title-tags">${actions}</div></div>`;
 const tabs=(key,options,v,cls='switch')=>`<div class="${cls}">${options.map(([k,t])=>`<button data-key="${key}" data-value="${k}" class="${v===k?'active':''}" aria-pressed="${v===k}">${t}</button>`).join('')}</div>`;
 const segments=(done,total,split=false)=>`<span class="segments" aria-hidden="true">${Array.from({length:total},(_,i)=>`<i class="${i<done?'filled':''} ${split&&i===3?'break':''}"></i>`).join('')}</span>`;
-const state={view:'live',filter:'all',which:'h3',scope:'prefix',metric:'p50_s',cell:'h3-H200-4',opened:null};
+const sections={live:'overview',pairs:'compare',public:'vgx'};
+const viewFromURL=()=>Object.keys(sections).find(k=>'#'+sections[k]===location.hash)||'live';
+const state={view:viewFromURL(),filter:'all',which:'h3',scope:'full',metric:'p50_s',cell:'h3-H200-4',opened:null};
 const metrics={'p50_s':['p50','秒',false],'p90_s':['p90','秒',false],'video_s_per_hour':['吞吐','视频秒 / 小时',true],'energy_kj':['能耗','kJ / 视频',false]};
 const names={base:'基线',sync:'候选版',nightly:'候选版'};
 function baselineChange(arms){
@@ -32,44 +34,9 @@ function baselineChange(arms){
  if(!dual(ref?.median,candidate?.median)||ref.median<=0)return null;
  return 100*(candidate.median/ref.median-1);
 }
-function change(g){
- if(!Number.isFinite(g))return '';
- return `<span class="tag ${g<0?'green':g>0?'red':'grey'}">Omni ${g<0?'快':g>0?'慢':'持平'} ${num(Math.abs(g),3)}%</span>`;
-}
-function bars(p,scope,fullPage=false){
- const d=p[scope];
- const button=fullPage?`<button class="plain" data-key="which" data-value="${p.model}">${state.which===p.model?'当前明细':'查看明细'}</button>`:`<button class="plain" data-pair="${p.model}">逐条对比</button>`;
- const line=(name,v,cls='')=>`<div class="pair-line"><div class="between"><span>${name}</span><b>${num(v)} s</b></div><div class="track"><i class="${cls}" style="width:${pct(v,Math.max(d.omni,d.sgl))}%"></i></div></div>`;
- const missing=('Omni '+p.omni_done+'/20 · SGLang '+p.sgl_done+'/20，等待'+(scope==='prefix'?'前三条齐全':'完整验收'));
- return `<section class="pair ${fullPage?'panel':''} ${fullPage&&p.model===state.which?'selected':''}"><div class="card-title">
- <div class="line" style="gap:8px">${logo(p)} <small>×${p.cards}</small></div>${d?change(d.gap):tag('amber','待验收')}</div>
- ${d?line('vLLM-Omni',d.omni)+line('SGLang',d.sgl,'sgl'):`<p class="space">${html(missing)}</p>`}
- <div class="between pair-bottom"><span>${d?'Omni '+d.faster+'/'+d.count+' 条更快':'等待成绩'} · ${scope==='prefix'?'短测':p.verified?'已核验':'完整计划'}</span>${button}</div></section>`;
-}
 let data=fallback, pending=false, synced=false, offline=false;
 const feed='https://raw.githubusercontent.com/lishunyang12/vgx-omni-dashboard/live/progress.json';
 const rowId=r=>[r.model,r.gpu,r.cards].join('-');
-function stats(){
- const rows=data.experiments, done=totals(rows,'done'), total=totals(rows,'total');
- const n=s=>rows.filter(r=>r.state===s).length;
- const stat=(name,ico,v,extra,foot,cls='',info='')=>`<section class="panel stat ${cls}"><div class="card-title">${name}${icon(ico)}</div>
- <div class="value"><b class="number">${v}<span>${extra}</span></b>${info}</div>${foot}</section>`;
- const verified=rows.filter(r=>r.verified).length;
- return `<div class="stats">
- ${stat('实测请求','pulse',done,' / '+total,segments(done,total),'primary','<strong style="margin-left:auto">'+num(pct(done,total),1)+'%</strong>')}
- ${stat('进行中的配置','chip',n('running'),' / '+rows.length,'<small>含准备、测量与分析</small>')}
- ${stat('等待中的配置','clock',n('pending'),' 组','<small>双版本各测 3 条</small>')}
- ${stat('已评分','task',verified,' / '+rows.length,'<small>'+(n('error')?n('error')+' 组待复核':'时延与参考质量')+'</small>')}
- </div>`;
-}
-function label(r){
- if(r.state==='error')return tag('red','待复核');
- if(r.verified)return tag('green','已评分');
- if(r.state==='pending')return tag('amber','等待中');
- if(r.done===r.total)return tag('blue','已测完');
- if(r.state==='unknown')return tag('grey','同步中');
- return tag('green',r.phase);
-}
 function details(r){
  const a=r.arms;
  const scale=Math.max(1,...a.flatMap(x=>x.samples));
@@ -81,49 +48,137 @@ function details(r){
     a.length>1?'两个版本各完成 3 条后显示时延变化。':'只有候选版本，暂无同卡基线。';
  return `<div class="detail"><div class="arms">${arm}</div><p>${summary}</p></div>`;
 }
-function list(){
- const rows=data.experiments.filter(r=>state.filter==='all'||r.model===state.filter);
- const order=r=>r.state==='error'?0:r.verified?2:r.state==='pending'?3:1;
- rows.sort((a,b)=>order(a)-order(b)||b.done-a.done);
- return `<div class="panel"><div class="heading"><h2>多卡短测 <small>${rows.length} 组配置</small></h2>${tabs('filter',[['all','全部'],['h3','H3'],['wan22','Wan2.2']],state.filter)}</div>
- <div class="list-head"><span>模型</span><span>GPU</span><span>状态</span><span>实测进度</span><span class="right">中位数 (s)</span><span></span></div>
- ${rows.map(r=>{
-   const expanded=state.opened===rowId(r);
-   const last=r.arms.at(-1),arm=Number.isFinite(last.median)?last:r.arms[0];
-   const diff=baselineChange(r.arms);
-   const summary=diff!==null?`<span class="mini delta ${diff<0?'good':diff>0?'bad':''}">较基线 ${sign(diff)}%</span>`:
-    `<span class="mini">${Number.isFinite(arm.median)?r.arms.length===1?'单版本':names[arm.name]:'待满 3 条'}</span>`;
-   return `<div class="group"><button class="job" data-open="${rowId(r)}" aria-expanded="${expanded}">
-    ${logo(r)}<span class="hardware"><span class="hw">${card(r)}</span><span class="id">${r.arms.length===1?'单版本':'双版本'}</span></span>
-    <span class="phase">${label(r)}${r.done===r.total&&!r.verified?'<span class="mini">'+html(r.phase)+'</span>':''}</span>
-    <span class="prog">${segments(r.done,r.total,true)}<span class="number">${r.done}/${r.total}</span></span>
-    <span class="right"><b class="number">${num(arm.median)}</b>${summary}</span>
-    <span class="expand" aria-hidden="true">${expanded?'−':'+'}</span></button>${expanded?details(r):''}</div>`;
- }).join('')}
- <div class="footnote">展开查看逐条时延与参考视频 PSNR。预热和性能采样另计。双版本均为 Omni，负值表示候选版时延下降。</div></div>`;
+function groupState(r){
+ if(r.state==='error')return 'error';
+ if(r.verified)return 'scored';
+ if(r.state==='pending')return 'waiting';
+ return 'active';
+}
+const shortPhase=r=>r.phase;
+const privateNotes=()=>'';
+const models=[['all','全部'],['h3','H3'],['wan22','Wan2.2']];
+const hardware=['A100','H100','H200','B200','B300','MI355X'];
+const byCard=(a,b)=>hardware.indexOf(a.gpu)-hardware.indexOf(b.gpu)||a.cards-b.cards;
+const selected=r=>state.filter==='all'||r.model===state.filter;
+
+function progressOverview(rows){
+ const amount=totals(rows,'done'),total=totals(rows,'total');
+ const stage=rows.map(groupState);
+ const count=s=>stage.filter(x=>x===s).length;
+ const metric=(label,value,cls='')=>`<div class="summary-metric ${cls}"><span>${label}</span><b class="number">${value}</b></div>`;
+ return `<section aria-label="短测进度" class="summary-bar panel">
+   <div class="summary-main"><div class="between"><span>实测请求</span><strong>${num(pct(amount,total),1)}%</strong></div>
+    <div class="summary-track"><b class="number">${amount}<small> / ${total}</small></b>${segments(amount,total)}</div></div>
+   <div class="summary-counts">
+   ${metric('已评分',count('scored')+'<small> / '+rows.length+'</small>','scored')}
+   ${metric('进行中',count('active'))}
+   ${metric('等待中',count('waiting'))}
+   ${count('error')?metric('待复核',count('error'),'bad'):''}</div>
+ </section>`;
+}
+function statusPill(r){
+ const s=groupState(r);
+ if(s==='error')return tag('red','待复核');
+ if(s==='scored')return tag('green','已评分');
+ if(s==='waiting')return tag('grey','等待中');
+ if(r.done===r.total)return tag('blue','待评分');
+ return tag('blue',shortPhase(r));
+}
+function runRow(r){
+ const id=rowId(r), open=state.opened===id;
+ const base=r.arms.find(a=>a.name==='base'), test=r.arms.find(a=>a.name!=='base');
+ const diff=baselineChange(r.arms);
+ const delta=diff!==null?`<b class="difference ${diff<0?'gain':diff>0?'loss':''}">${sign(diff)}%</b>`:
+  !base?'<span class="no-ref">单版本</span>':'<span class="missing">—</span>';
+ const score=(v,key)=>`<span class="${key} right number ${Number.isFinite(v)?'':'missing'}">${num(v)}</span>`;
+ return `<div class="run-line">
+  <button class="job experiment ${!Number.isFinite(base?.median)&&!Number.isFinite(test?.median)?'unmeasured':''}" data-open="${html(id)}" aria-expanded="${open}" aria-controls="more-${html(id)}">
+   <span class="run-name"><span class="sr-only">${model(r.model)} </span><b>${html(r.gpu)}</b><span>×${r.cards}</span></span>
+   <span class="run-state">${statusPill(r)}</span>
+   <span class="run-progress">${segments(r.done,r.total,true)}<span class="number">${r.done}/${r.total}</span></span>
+   ${score(base?.median,'base-time')}${score(test?.median,'test-time')}
+   <span class="run-delta right">${delta}</span><span class="fold" aria-hidden="true">${open?'−':'+'}</span>
+  </button>
+  <div id="more-${html(id)}" ${open?'':'hidden'}>${open?details(r):''}</div></div>`;
+}
+function shortlist(rows){
+ const groups=models.slice(1).map(([m])=>{
+   const items=rows.filter(r=>r.model===m).sort(byCard);
+   if(!items.length)return '';
+   return `<section class="model-block" aria-label="${model(m)}">
+   <div class="model-divider">${logo({model:m})}<small>${items.filter(r=>r.verified).length} / ${items.length} 已评分</small></div>
+   ${items.map(runRow).join('')}</section>`;
+ }).join('');
+ return `<section class="panel shortlist">
+  <div class="section-heading"><h2>Omni 版本对比</h2><span class="meta">每版 3 条 · 中位数 (s)</span></div>
+  <div class="run-head"><span>GPU</span><span>状态</span><span>请求</span><span class="right">基线</span><span class="right">候选</span><span class="right">时延变化</span><span></span></div>
+  ${groups}
+  <div class="footnote">时延变化 = 候选 ÷ 基线 − 1，负值更快。展开查看逐条时延与参考质量。</div>
+ </section>`;
+}
+function compactPair(p){
+ const d=p.full;
+ const badge=d?`<strong class="${d.gap<0?'good':d.gap>0?'bad':''}">${sign(d.gap,3)}%</strong>`:tag('amber','待验收');
+ return `<button class="compact-pair" data-whole="${html(p.model)}" aria-label="${model(p.model)} H200 ×${p.cards} 完整对照">
+  <span class="pair-top"><b>${model(p.model)} <span>H200 ×${p.cards}</span></b>${badge}</span>
+  <span class="pair-scores"><span>Omni <b>${d?num(d.omni)+' s':p.omni_done+'/20'}</b></span><span>SGLang <b>${d?num(d.sgl)+' s':p.sgl_done+'/20'}</b></span></span>
+  ${d?`<span class="wins"><span class="win-strip" aria-hidden="true">${p.cases.map(c=>`<span class="${c.omni<c.sgl?'win':c.omni>c.sgl?'lose':''}"></span>`).join('')}</span><span>Omni 更快 ${d.faster}/${d.count}</span></span>`:''}
+ </button>`;
+}
+function followups(rows){
+ const notes=[];
+ for(const r of rows.slice().sort(byCard)){
+   const base=r.arms.find(a=>a.name==='base'),test=r.arms.find(a=>a.name!=='base');
+   const add=(label,priority)=>notes.push({r,label,priority});
+   if(groupState(r)==='error'){add('运行异常，检查计时与评分',0);continue}
+   if(!r.verified)continue;
+   if(!base)add('只有候选结果，待补同卡基线',3);
+   if(baselineChange(r.arms)>0)add('候选版时延升高，待复测',1);
+   if(dual(base?.psnr,test?.psnr)&&base.psnr-test.psnr>=.001)
+     add(`PSNR 中位数降低 ${num(base.psnr-test.psnr)} dB`,2);
+ }
+ if(!notes.length)return '';
+ return `<section class="panel reviews"><div class="section-heading"><h2>待复核</h2><span class="counter">${notes.length}</span></div>
+ ${notes.sort((a,b)=>a.priority-b.priority).map(({r,label})=>`<button data-review="${html(rowId(r))}" class="review">
+   <span><b>${model(r.model)}</b> · ${card(r)}</span><span>${html(label)}</span>
+ </button>`).join('')}</section>`;
 }
 function liveView(){
- const opts='<span class="label">BF16</span><span class="label">并发 1</span><span class="label">端到端时延</span>';
- return title('推理优化看板','H3 与 Wan2.2 <i>·</i> 第二轮 <i>·</i> 每版本 3 条',opts)+stats()+
- `<div class="cols"><div class="stack">${list()}</div><div class="stack">
- <div class="panel"><div class="heading"><h2>H200 同卡对照</h2><span class="meta">前三条 · 中位数</span></div>
- ${data.pairs.map(p=>bars(p,'prefix')).join('')}
- <div class="footnote">独立的双引擎实验，未计入短测进度。时延越低越好。</div></div>
- <div class="panel"><div class="heading"><h2>完整对照进度</h2><span class="meta">每端 20 条</span></div>
- ${data.pairs.map(p=>`<button class="pair-progress" data-whole="${p.model}"><span class="between">${logo(p)}<span class="meta">${p.verified?'已核验':p.omni_done===20&&p.sgl_done===20?'待验收':'测量中'}</span></span>
- ${[['Omni',p.omni_done],['SGLang',p.sgl_done]].map(([label,n])=>`<span class="meter"><span>${label}</span>${segments(n,20)}<span class="number right">${n}/20</span></span>`).join('')}</button>`).join('')}
- </div></div></div>`;
+ const rows=data.experiments.filter(selected);
+ const pairs=data.pairs.filter(selected);
+ return title('推理优化总览','第二轮 <i>·</i> BF16 <i>·</i> 并发 1 <i>·</i> 端到端时延',tabs('filter',models,state.filter))+
+ progressOverview(rows)+`<div class="overview-columns">${shortlist(rows)}
+ <aside class="rail">${pairs.length?`<section class="panel head-to-head">
+ <div class="section-heading"><h2>Omni 与 SGLang</h2><span class="meta">同卡 · 20 条</span></div>
+ ${pairs.map(compactPair).join('')}
+ <div class="footnote">按 SGLang 中位数计算时延变化。点击查看逐条对照。</div></section>`:''}
+ ${followups(rows)}${privateNotes()}</aside></div>`;
 }
+function bars(p,scope){
+ const d=p[scope],isChosen=state.which===p.model;
+ const label=scope==='full'?'完整 20 条':'前三条';
+ return `<button class="panel pair pick-pair ${isChosen?'selected':''}" data-key="which" data-value="${p.model}" aria-pressed="${isChosen}">
+ <span class="pair-top"><b>${model(p.model)} <span>H200 ×${p.cards}</span></b>${d?`<strong class="${d.gap<0?'good':d.gap>0?'bad':''}">${sign(d.gap,3)}%</strong>`:tag('amber','待验收')}</span>
+ <span class="pair-scores"><span>Omni <b>${d?num(d.omni)+' s':p.omni_done+'/20'}</b></span><span>SGLang <b>${d?num(d.sgl)+' s':p.sgl_done+'/20'}</b></span></span>
+ <span class="pair-foot">${label}${d?' · Omni 有 '+d.faster+' 条时延更低':''}</span>
+ </button>`;
+}
+function qualitySummary(rows){
+ const deltas=rows.map(r=>r.psnr_delta).filter(Number.isFinite);
+ if(!rows.length||deltas.length!==rows.length)return '';
+ return `<p class="quality-note">Omni 的参考 PSNR 有 ${deltas.filter(v=>v>0).length}/${deltas.length} 条更高，最低差值为 ${sign(Math.min(...deltas),3)} dB。</p>`;
+}
+
 function pairView(){
  const p=data.pairs.find(x=>x.model===state.which)||data.pairs[0];
  const short=state.scope==='prefix';
  const rows=p.cases.slice(0,short?3:20).map(r=>({...r,saved:dual(r.sgl,r.omni)?r.sgl-r.omni:null}));
  const max=Math.max(.01,...rows.map(r=>Math.abs(r.saved||0)));
- const scope=tabs('scope',[['prefix','前三条'],['full','完整 20 条']],state.scope);
+ const scope=tabs('scope',[['full','完整 20 条'],['prefix','前三条']],state.scope);
  return title('H200 同卡对照','相同硬件、输入和种子 <i>·</i> 提交至媒体下载完成 <i>·</i> 秒',scope)+
  `<div class="pair-grid">${data.pairs.map(z=>bars(z,state.scope,true)).join('')}</div>
- <section class="panel space"><div class="heading"><h2>${model(p.model)} · H200 ×${p.cards}</h2>${tabs('which',[['h3','H3'],['wan22','Wan2.2']],p.model)}</div>
- <div class="padded"><p>Omni ${p.omni_done}/20　SGLang ${p.sgl_done}/20　${p.verified?'完整计分与运行日志已核验':'完整成绩待验收'}</p></div>
+ <section class="panel space"><div class="heading"><h2>${model(p.model)} · H200 ×${p.cards}</h2><span class="meta">逐条对照 · 秒</span></div>
+ <div class="padded"><p>Omni ${p.omni_done}/20　SGLang ${p.sgl_done}/20　${p.verified?'完整计分与运行日志已核验':'完整成绩待验收'}</p>${qualitySummary(rows)}</div>
  <div class="case-grid table-head"><span>样本</span><span class="right">Omni</span><span class="right">SGLang</span><span class="center">更慢　/　更快</span><span class="right">节省 (s)</span><span class="right">ΔPSNR</span></div>
  ${rows.map((r,i)=>`<div class="case-grid"><span>${String(i+1).padStart(2,'0')}</span><span class="right">${num(r.omni)}</span><span class="right">${num(r.sgl)}</span>
  <span class="diverge">${r.saved!==null?`<i class="${r.saved<0?'neg':''}" style="${r.saved<0?'right':'left'}:50%;width:${Math.abs(r.saved)*50/max}%"></i>`:''}</span>
@@ -156,8 +211,10 @@ function publicView(){
  const matrix=[];
  for(const m of ['h3','wan22']){
   const subset=rows.filter(r=>r.model===m);
+  const comparable=subset.filter(r=>gap(r)!==null);
+  matrix.push(`<div class="matrix-group">${logo({model:m})}<small>Omni 领先 ${comparable.filter(r=>better(gap(r))).length} / ${comparable.length}</small></div>`);
   for(const gpu of new Set(subset.map(r=>r.gpu))){
-   matrix.push(`<div class="model-head"><small>${model(m)}</small>${html(gpu)}</div>`+
+   matrix.push(`<div class="model-head">${html(gpu)}</div>`+
     [1,2,4,8].map(n=>cell(subset.find(r=>r.gpu===gpu&&r.cards===n))).join(''));
   }
  }
@@ -229,6 +286,7 @@ async function pull(manual=false){
  }catch{offline=true}
  finally{clearTimeout(timeout);pending=false;fresh();setTimeout(()=>$('refresh').classList.remove('busy'),350)}
 }
+window.addEventListener('hashchange',()=>{state.view=viewFromURL();draw()});
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');
  if(!b)return;
@@ -236,11 +294,20 @@ document.addEventListener('click',e=>{
  const a=b.dataset;
  if(a.view)state.view=a.view;
  else if(a.pair||a.whole){state.view='pairs';state.which=a.pair||a.whole;state.scope=a.whole?'full':'prefix'}
+ else if(a.review)state.opened=a.review;
  else if(a.open)state.opened=state.opened===a.open?null:a.open;
  else if(a.key)state[a.key]=a.value;
  else return;
  draw();
- if(a.pair||a.whole||a.view)window.scrollTo(0,0);
+ if(a.pair||a.whole||a.view){
+   const target='#'+sections[state.view];
+   if(location.hash!==target)history.pushState(null,'',target);
+   window.scrollTo(0,0);
+ }
+ if(a.review){
+  const row=[...document.querySelectorAll('[data-open]')].find(el=>el.dataset.open===a.review);
+  row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true});
+ }
  if(a.key==='cell'&&innerWidth<991)document.querySelector('.focus')?.scrollIntoView({block:'nearest'});
 });
 draw();pull();
