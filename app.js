@@ -207,10 +207,12 @@ function todoPlan(rows){
 function liveView(){
  const rows=data.experiments.filter(selected);
  const latest=VgxReview.currentRows(data).filter(selected);
- const extra=VgxReview.followupPanel((data.followups||[]).filter(selected),{num,sign,card,model,groupState,statusPill,allocation,segments});
+ const helpers={num,sign,card,model,groupState,statusPill,allocation,segments};
+ const extra=VgxReview.followupPanel((data.followups||[]).filter(selected),helpers);
+ const gelu=data.gelu&&selected(data.gelu)?VgxReview.geluPanel(data.gelu,helpers):'';
  const pairs=data.pairs.filter(selected);
  return title('Optimization progress','Beat SGLang on video latency while preserving picture and audio quality.',tabs('filter',models,state.filter))+
- extra+progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(latest)}${costCard()}</div>
+ extra+gelu+progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(latest)}${costCard()}</div>
  <div class="overview-columns">${shortlist(rows)}
  <aside class="rail">${pairs.length?`<section class="panel head-to-head">
  <div class="section-heading"><h2>Omni vs SGLang</h2><span class="meta">Earlier · 20 samples</span></div>
@@ -492,7 +494,7 @@ function fresh(){
  if (offline) notes.push('Live results unavailable. Showing the latest snapshot.');
  else if(stale) notes.push('Updates delayed. Check the snapshot time.');
  if(data.warning)notes.push('Some metrics are unavailable.');
- if([...data.experiments,...(data.followups||[])].some(r=>r.state==='error'))notes.push('Some runs need review.');
+ if([...(data.gelu?[data.gelu]:[]),...data.experiments,...(data.followups||[])].some(r=>r.state==='error'))notes.push('Some runs need review.');
  const label=data.terminal?'Finished':offline?'Offline':stale?'Delayed':!synced?'Connecting':data.warning?'Partial':'Live';
  $('live').textContent=label;
  $('live').className=notes.length?'warn':'ok';
@@ -505,7 +507,7 @@ function fresh(){
 }
 function valid(d){
  return Number.isSafeInteger(d?.at)&&typeof d.terminal==='boolean'&&typeof d.warning==='boolean'&&
-  VgxReview.validFollowups(d)&&Array.isArray(d.experiments)&&d.experiments.length===7&&d.experiments.every((r,i)=>{
+  VgxReview.validFollowups(d)&&VgxReview.validGelu(d)&&Array.isArray(d.experiments)&&d.experiments.length===7&&d.experiments.every((r,i)=>{
    const fixed=fallback.experiments[i];
    return r.model===fixed.model && r.gpu===fixed.gpu && r.cards===fixed.cards && r.total===fixed.total &&
     Number.isInteger(r.done)&&r.done>=0&&r.done<=r.total&&typeof r.phase==='string'&&

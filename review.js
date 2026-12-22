@@ -90,8 +90,25 @@ function currentRows(data){
  return data.experiments.map(r=>data.followups?.find(f=>id(f)===id(r))||r);
 }
 function costOf(data,r){
+ if(r===data.gelu)return data.usage?.gelu;
  const section=data.followups?.includes(r)?'followups':'rows';
  return data.usage?.[section]?.find(c=>id(c)===id(r));
+}
+function validComparison(r,candidate){
+ return r.total===6&&Number.isInteger(r.done)&&
+   typeof r.phase==='string'&&Object.hasOwn(phases,r.phase)&&Array.isArray(r.arms)&&r.arms.length===2&&
+   r.arms.every((a,i)=>a?.name===(i?candidate:'base')&&Array.isArray(a.samples)&&
+    (a.psnr===null||r.verified&&a.psnr>=0))&&valid(r);
+}
+function validCost(c){
+ return c.shared===false&&c.gpu_s===c.run_s*c.cards&&
+   [c.gpu_s,c.run_s,c.wait_s].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000);
+}
+function validGelu(data){
+ const r=data.gelu,c=data.usage?.gelu;
+ const matches=x=>x.model==='wan22'&&x.gpu==='H200'&&x.cards===8;
+ if(r==null)return c==null;
+ return matches(r)&&validComparison(r,'nightly')&&(c==null||matches(c)&&validCost(c));
 }
 function validFollowups(data){
  const runs=data.followups===undefined?[]:data.followups;
@@ -101,13 +118,12 @@ function validFollowups(data){
     r&&typeof r.model==='string'&&typeof r.gpu==='string'&&r.cards===8&&Object.hasOwn(expected,id(r)))&&id(rows[0])!==id(rows[1]);
  if(!Array.isArray(runs))return false;
  if(!runs.length)return costs===undefined||Array.isArray(costs)&&!costs.length;
- if(!configs(runs)||!runs.every(r=>r.total===6&&Number.isInteger(r.done)&&
-   typeof r.phase==='string'&&Object.hasOwn(phases,r.phase)&&Array.isArray(r.arms)&&r.arms.length===2&&
-   r.arms.every((a,i)=>a?.name===(i?expected[id(r)]:'base')&&Array.isArray(a.samples)&&
-    (a.psnr===null||r.verified&&a.psnr>=0))&&valid(r)))return false;
+ if(!configs(runs)||!runs.every(r=>validComparison(r,expected[id(r)])))return false;
  if(costs===undefined)return data.usage?.rows===undefined;
- return configs(costs)&&costs.every(c=>c.shared===false&&c.gpu_s===c.run_s*c.cards&&
-   [c.gpu_s,c.run_s,c.wait_s].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000));
+ return configs(costs)&&costs.every(validCost);
+}
+function timedArm(a,label,num){
+ return `<span>${label} <b>${a.done}/3</b>${finite(a.median)?` · ${num(a.median)} s`:''}</span>`;
 }
 function followupPanel(rows,helpers){
  if(!rows.length)return '';
@@ -119,16 +135,35 @@ function followupPanel(rows,helpers){
  <div class="followup-progress">${segments(done,total)} <b class="number">${done}/${total}</b> timed requests</div></div>
  <div class="followup-grid">${rows.map(r=>{
    const {delta}=evaluate(r,groupState(r));
-   const arm=(a,label)=>`<span>${label} <b>${a.done}/3</b>${finite(a.median)?` · ${num(a.median)} s`:''}</span>`;
    return `<article>
     <div class="between"><h3>${model(r.model)} · ${card(r)}</h3>${statusPill(r)}</div>
-    <div class="followup-arms">${arm(r.arms[0],'Baseline')} → ${arm(r.arms[1],'Candidate')}</div>
+    <div class="followup-arms">${timedArm(r.arms[0],'Baseline',num)} → ${timedArm(r.arms[1],'Candidate',num)}</div>
     ${allocation(r)}
     <a class="review-link" href="#review/${id(r)}"><span>${delta===null?`${r.done}/${r.total} timed`:`Latency ${sign(delta)}%`}</span>Review →</a>
    </article>`;
  }).join('')}</div>
  <div class="footnote">Local diagnostics · 3 inputs per version. Lossless output and official VGX eligibility remain unverified.</div>
  </section>`;
+}
+// P5 shares a GPU configuration with a historical comparison, but has its own
+// fixed build, timing receipts and reference scores.
+function geluPanel(r,helpers){
+ if(!r)return '';
+ const {num,sign,card,model,groupState,statusPill,allocation,segments}=helpers;
+ const {delta,pairs}=evaluate(r,groupState(r));
+ const result=delta===null?'':`<div class="followup-arms">
+  <b>Same-GPU median latency ${sign(delta)}%</b> (fused vs native)
+  ${pairs.length?`<span>Hash matches <b>${pairs.filter(p=>p.same).length}/3</b></span>
+  <span>Reference ΔPSNR per input <b>${pairs.map(p=>sign(p.psnr,4)).join(' / ')}</b> dB</span>`:'<span>Per-input scores unavailable</span>'}
+ </div>`;
+ return `<section class="panel followup-panel" aria-label="P5 GELU comparison">
+ <div class="followup-grid"><article>
+  <div class="between"><h2>P5 · ${model(r.model)} · ${card(r)} · Native vs fused GELU</h2>
+   <div class="followup-progress">${segments(r.done,r.total)} <b class="number">${r.done}/${r.total}</b>${statusPill(r)}</div></div>
+  <div class="between"><div class="followup-arms">${timedArm(r.arms[0],'Native GELU',num)} → ${timedArm(r.arms[1],'Fused GELU',num)}</div>${allocation(r)}</div>
+  ${result}
+  <small>Local diagnostic · 3 inputs per version · Both use 6793dedc. Fusing bias and GELU changes BF16 rounding. Quality remains unverified.${delta!==null&&pairs.length?' Different hashes alone do not prove quality loss.':''}</small>
+ </article></div></section>`;
 }
 function render(data,state,helpers){
  const {html,num,sign,card,model,title,tag,tabs,groupState,experimentNames,byCard}=helpers;
@@ -198,6 +233,6 @@ function render(data,state,helpers){
  <div class="trial-foot"><span>Three inputs cannot confirm a repeatable speedup, lossless output or official VGX eligibility.</span>${x.clean&&x.paired?`<button data-trend="${k}">View cumulative trend →</button>`:''}</div>
  </article></div>`;
 }
-return {evaluate,render,valid,phase,currentRows,costOf,validFollowups,followupPanel};
+return {evaluate,render,valid,phase,currentRows,costOf,validFollowups,followupPanel,validGelu,geluPanel};
 })();
 if(typeof module==='object'&&module.exports)module.exports=VgxReview;

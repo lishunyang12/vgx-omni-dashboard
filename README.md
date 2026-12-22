@@ -8,6 +8,8 @@ Track H3 and Wan2.2 latency from request submission through media download. The 
 
 **Same-GPU follow-ups** tracks [H3 on eight H200s](https://lishunyang12.github.io/vgx-omni-dashboard/#review/h3-H200-8) and [Wan2.2 on eight H100s](https://lishunyang12.github.io/vgx-omni-dashboard/#review/wan22-H100-8) separately. Each job times a fresh baseline followed by the candidate on the same GPUs. Three inputs per version give 12 timed requests across both jobs. These local diagnostics do not establish lossless output or official VGX eligibility.
 
+**Native vs fused GELU** isolates activation rounding on eight H200s. Both versions use Omni 6793dedc and the same other optimizations. The baseline uses the original GELU after projection. The candidate fuses bias and GELU. P5 has six timed requests of its own, with queue and GPU time included in round usage. This diagnostic has no SGLang arm.
+
 **Initial Omni tests** keeps the original seven runs, their progress and their allocation times. **What to do next**, **Review** and **Trends** use the new pair for each matching configuration. They never reuse the earlier candidate timing.
 
 **What to do next** groups the seven current configurations by action. Select any run to see the experiment, its individual samples and what needs to happen next. The progress bar counts timed requests. Scored runs have passed file and metric checks. They still need quality review and repeat measurements.

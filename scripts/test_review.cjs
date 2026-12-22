@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {evaluate,valid,phase,currentRows,costOf,validFollowups,followupPanel,render}=require('../review.js');
+const {evaluate,valid,phase,currentRows,costOf,validFollowups,followupPanel,validGelu,geluPanel,render}=require('../review.js');
 
 function fixture(){
  const arm=(name,s)=>({name,done:3,warm:true,median:s,samples:[s,s+1,s-1],psnr:18});
@@ -138,4 +138,81 @@ test('separate progress, review links and trend controls follow the new comparis
  assert.match(pending,/Queue 3 Run 114/);
  assert.match(pending,/0 \/ 6/);
  assert.doesNotMatch(pending,/data-trend=/);
+});
+
+function geluFixture(){
+ const d=withFollowups();
+ d.gelu={...fixture(),gpu:'H200',isolated:false,phase:'已完成'};
+ d.usage.gelu={model:'wan22',gpu:'H200',cards:8,shared:false,wait_s:14,run_s:122,gpu_s:976};
+ return d;
+}
+
+test('P5 is optional and cannot replace a current run or reuse its allocation',()=>{
+ const d=geluFixture();
+ const current=currentRows(d);
+ assert.deepEqual(current,[d.experiments[0],...d.followups]);
+ assert.ok(validGelu(d));
+ assert.equal(costOf(d,d.gelu),d.usage.gelu);
+ d.usage.rows.push({...d.usage.gelu,run_s:777,gpu_s:6216});
+ delete d.usage.gelu;
+ assert.ok(validGelu(d));
+ assert.equal(costOf(d,d.gelu),undefined);
+ d.gelu=null;
+ assert.ok(validGelu(d));
+ assert.equal(geluPanel(d.gelu), '');
+ delete d.gelu;
+ assert.ok(validGelu(d));
+ assert.deepEqual(currentRows(d),current);
+});
+
+test('P5 requires the Wan H200 pair, ordered versions and a consistent receipt',()=>{
+ for(const corrupt of [
+   d=>d.gelu=null,
+   d=>d.gelu={},
+   d=>d.gelu.model='h3',
+   d=>d.gelu.gpu='H100',
+   d=>d.gelu.cards=4,
+   d=>d.gelu.total=3,
+   d=>d.gelu.arms.reverse(),
+   d=>d.gelu.arms[1].name='sync',
+   d=>d.gelu.paired[1].same=0,
+   d=>d.gelu.paired[2].saved=11,
+   d=>d.usage.gelu.gpu='B200',
+   d=>d.usage.gelu.wait_s=-1,
+   d=>d.usage.gelu.gpu_s++
+ ]){
+  const d=geluFixture();corrupt(d);
+  assert.equal(validGelu(d),false,String(corrupt));
+ }
+});
+
+test('P5 shows timing first and only reports a gap and per-input scores after scoring',()=>{
+ const d=geluFixture();
+ const helpers={num:String,sign:(n,p=2)=>n.toFixed(p),model:String,card:r=>r.gpu,segments:()=>'',
+  groupState:r=>r.state==='error'?'error':r.verified?'scored':'active',statusPill:phase,
+  allocation:r=>'Queue '+costOf(d,r).wait_s+' Run '+costOf(d,r).run_s};
+ const r=d.gelu;
+ const scored=geluPanel(r,helpers);
+ assert.match(scored,/Native vs fused GELU/);
+ assert.match(scored,/Local diagnostic · 3 inputs per version/);
+ assert.match(scored,/6793dedc/);
+ assert.match(scored,/BF16 rounding/);
+ assert.match(scored,/Quality remains unverified/);
+ assert.match(scored,/Queue 14 Run 122/);
+ assert.match(scored,/Same-GPU median latency -10.00%/);
+ assert.match(scored,/Hash matches <b>0\/3/);
+ assert.match(scored,/0.2000 \/ -0.2500 \/ 0.4000/);
+ assert.match(scored,/Different hashes alone do not prove quality loss/);
+ assert.doesNotMatch(scored,/#review|#compare|SGLang/);
+ for(const change of [{state:'error'},{state:'running',verified:false,paired:[]}]){
+  Object.assign(r,change);
+  assert.doesNotMatch(geluPanel(r,helpers),/median latency|Hash matches|ΔPSNR/);
+ }
+ Object.assign(r,{state:'pending',phase:'等待中',done:0,verified:false,paired:[],
+  arms:r.arms.map(({name})=>({name,warm:false,done:0,median:null,psnr:null,samples:[]}))});
+ assert.ok(validGelu(d));
+ const queued=geluPanel(r,helpers);
+ assert.match(queued,/0\/6/);
+ assert.match(queued,/Queued/);
+ assert.doesNotMatch(queued,/median latency|Hash matches|ΔPSNR/);
 });
