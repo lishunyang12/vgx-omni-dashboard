@@ -24,9 +24,9 @@ const tag=(cls,label)=>`<span class="status ${cls}"><i class="dot"></i>${html(la
 const title=(label,subtitle,actions='')=>`<div class="title"><div><h1>${label}</h1><div class="title-info">${subtitle}</div></div><div class="title-tags">${actions}</div></div>`;
 const tabs=(key,options,v,cls='switch')=>`<div class="${cls}">${options.map(([k,t])=>`<button data-key="${key}" data-value="${k}" class="${v===k?'active':''}" aria-pressed="${v===k}">${t}</button>`).join('')}</div>`;
 const segments=(done,total,split=false)=>`<span class="segments" aria-hidden="true">${Array.from({length:total},(_,i)=>`<i class="${i<done?'filled':''} ${split&&i===3?'break':''}"></i>`).join('')}</span>`;
-const sections={live:'overview',pairs:'compare',public:'vgx'};
+const sections={live:'overview',cases:'cases',pairs:'compare',public:'vgx'};
 const viewFromURL=()=>Object.keys(sections).find(k=>'#'+sections[k]===location.hash)||'live';
-const state={view:viewFromURL(),filter:'all',which:'h3',scope:'full',metric:'p50_s',cell:'h3-H200-4',opened:null};
+const state={view:viewFromURL(),filter:'all',study:'h3',samples:'20',series:'history',point:'last',which:'h3',scope:'full',metric:'p50_s',cell:'h3-H200-4',opened:null};
 const metrics={'p50_s':['p50','秒',false],'p90_s':['p90','秒',false],'video_s_per_hour':['吞吐','视频秒 / 小时',true],'energy_kj':['能耗','kJ / 视频',false]};
 const names={base:'基线',sync:'候选版',nightly:'候选版'};
 function baselineChange(arms){
@@ -187,54 +187,228 @@ function pairView(){
 }
 
 const cellId=r=>[r.model,r.gpu,r.cards].join('-');
+function seriesFor(rows){
+ const candidates=rows.filter(r=>r.verified&&Number.isFinite(baselineChange(r.arms)));
+ const choices=[['history',state.study==='h3'?'H200 ×4':'H200 ×8'],...candidates.map(r=>[cellId(r),card(r)])];
+ const r=candidates.find(r=>cellId(r)===state.series);
+ const series=!r?journey.find(j=>j.model===state.study&&j.scope===+state.samples):{
+    model:r.model,gpu:r.gpu,cards:r.cards,scope:3,live:true,
+    points:r.arms.map((a,i)=>({stage:'P4',title:i?experimentNames[cellId(r)][0]:'本轮基线',note:i?experimentNames[cellId(r)][1]:'相同物理卡、输入和预热流程。',repeat:false,seconds:a.median,psnr:a.psnr,at:null}))
+ };
+ return {series,options:tabs('series',choices,r?cellId(r):'history')};
+}
+const pointNumber=i=>String(i+1).padStart(2,'0');
+function sinceStart(v){
+ return Math.abs(v)>0&&Math.abs(v)<.005?'变化不到 0.01%':sign(v)+'%';
+}
+function cumulative(series){
+ const pts=series.points,first=pts[0].seconds;
+ const gains=pts.map(p=>100*(1-p.seconds/first));
+ let peak=0;
+ const best=gains.map(g=>peak=Math.max(peak,g));
+ const sel=state.point==='last'?pts.length-1:Math.max(0,Math.min(pts.length-1,Number(state.point)));
+ const span=Math.max(peak,-Math.min(...gains));
+ const step=span<=0.4?0.1:span<=1?0.25:span<=2?0.5:span<=4?1:span<=8?2:span<=12?3:Math.ceil(span/4);
+ const ceil=step*4,lower=Math.min(0,Math.floor(Math.min(...gains)/step)*step);
+ const x=i=>i*100/(pts.length-1), y=g=>(ceil-g)*100/(ceil-lower);
+ const curve=gains.map((g,i)=>[x(i),y(g)].join(',')).join(' ');
+ const record=best.map((g,i)=>`${i?'H'+x(i)+' V':'M0 '}${y(g)}`).join(' ');
+ const ticks=[];
+ for(let i=0;i<=Math.round((ceil-lower)/step);i++)ticks.push(+((lower+i*step).toFixed(2)));
+ const chosen=pts[sel],latest=pts.at(-1), top=pts[best.indexOf(peak)];
+ const metric=(name,value,extra,cls='')=>`<div><span>${name}</span><b class="number ${cls}">${value}</b><small>${extra}</small></div>`;
+ return `<section class="panel evolution">
+  <div class="section-heading"><h2>${model(series.model)} · ${card(series)} <small>累计时延降幅</small></h2>
+   ${series.live?'<span class="meta">3 条 · 同卡双版本</span>':tabs('samples',[['20','完整 20 条'],['3','前三条']],state.samples)}</div>
+  <div class="trend-stats">
+   ${metric('初始基线',num(first)+' s',pts[0].stage+' · 首版')}
+   ${metric('最新实测',num(latest.seconds)+' s',latest.stage+(latest.repeat?' · 复测':' · 候选'))}
+   ${metric('最新累计降幅',num(gains.at(-1),2)+'%',`${first>=latest.seconds?'节省':'增加'} ${num(Math.abs(first-latest.seconds))} s`,gains.at(-1)>=0?'good':'bad')}
+   ${metric('历史最大降幅',num(peak,2)+'%',`${top.stage} · ${num(top.seconds)} s`)}
+  </div>
+  <div class="chart-key"><span>较首版降幅</span><span>截至当次的最佳值</span><span>按实测顺序</span></div>
+  <div class="trend-plot">
+   ${ticks.map(g=>`<div class="tick" style="top:${y(g)}%"><span>${g}%</span></div>`).join('')}
+   <svg class="trend-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="0,${y(0)} ${curve} 100,${y(0)}" fill="var(--omni)" fill-opacity=".065" stroke="none"/>
+    <polyline points="${curve}" fill="none" stroke="var(--omni)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+    <path d="${record}" fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>
+   </svg>
+   ${pts.map((p,i)=>`<button class="chart-point" aria-label="${pointNumber(i)} ${html(p.title)}，降幅 ${num(gains[i],2)}%" aria-pressed="${sel===i}" data-key="point" data-value="${i}" style="left:${x(i)}%;top:${y(gains[i])}%"><span></span></button>
+    <span class="x-tick ${sel===i?'chosen':''}" style="left:${x(i)}%">${pointNumber(i)}</span>`).join('')}
+  </div>
+  <div class="trend-selected" aria-live="polite"><span><b>${pointNumber(sel)}　${html(chosen.title)}</b> · ${num(chosen.seconds)} s</span>
+    <span>较首版 ${sinceStart(-gains[sel])}　${Number.isFinite(chosen.psnr)?'PSNR '+num(chosen.psnr,2)+' dB':''}</span></div>
+  <div class="footnote">累计降幅 = 1 − 本次中位数 ÷ 首版中位数。${series.live?'当前为同卡双版本三条短测。':series.model==='h3'?'末次换机复测，部分版本是独立分支。':'不同阶段使用过不同的物理卡。'}${series.live?'':'跨节点差异也会影响时延，不能将各次收益相加。'}</div>
+ </section>`;
+}
+const experimentNames={
+ 'h3-A100-8':['采样同步','TP2 / U4，比较同步补丁前后'],
+ 'h3-H200-8':['八卡注意力','U8，移除四卡专用的收集步骤'],
+ 'h3-B200-8':['采样同步','TP1 / U8，检查八卡回归'],
+ 'wan22-B300-4':['四卡运行时升级','CFG2 / U2，稳定版与开发版'],
+ 'wan22-B300-8':['八卡运行时升级','CFG2 / U4，稳定版与开发版'],
+ 'wan22-B200-8':['八卡运行时升级','CFG2 / U4，稳定版与开发版'],
+ 'wan22-H100-8':['显式编译','CFG2 / U4，检查注意力内核']
+};
+function runningCard(r){
+ const [name,note]=experimentNames[cellId(r)]||['端到端短测','每个版本测三条'];
+ const candidate=r.arms.find(a=>a.name!=='base'),base=r.arms.find(a=>a.name==='base');
+ const d=baselineChange(r.arms);
+ const k=rowId(r),open=k===state.opened;
+ return `<article class="panel active-case ${open?'is-open':''}">
+ <button class="case-toggle" data-open="${html(k)}" aria-expanded="${open}">
+ <span class="between"><b>${model(r.model)} · ${card(r)}</b>${statusPill(r)}</span>
+ <strong>${html(name)}</strong><span class="case-note">${html(note)}</span>
+ <span class="between run-value"><b>${base?num(base.median)+' / ':''}${num(candidate?.median)} s</b>
+ ${d!==null?`<span class="difference ${d<0?'gain':d>0?'loss':''}">${sign(d)}%</span>`:`<small>${base?'待对照':'仅候选'}</small>`}</span>
+ <span class="between case-meter"><span>${segments(r.done,r.total,true)} ${r.done}/${r.total} 条</span>
+ <span>${Number.isFinite(candidate?.psnr)?'PSNR '+num(candidate.psnr,2)+' dB':'待评分'}　${open?'−':'+'}</span></span>
+ </button>${open?details(r):''}</article>`;
+}
+function caseView(){
+ const rows=data.experiments.filter(r=>r.model===state.study).sort(byCard);
+ const {series,options}=seriesFor(rows);
+ const pts=series.points;
+ const sel=state.point==='last'?pts.length-1:Number(state.point);
+ return title('优化案例','端到端时延中位数 <i>·</i> BF16 <i>·</i> 并发 1',tabs('study',models.slice(1),state.study))+
+ options.replace('class="switch"','class="switch series-options"')+cumulative(series)+`<div class="cases-header"><h2>本轮更新</h2><span>每版 3 条 · 基线 / 候选 · 通过评分的双版本可切换到上方趋势图</span></div>
+ <div class="case-cards current-cards">${rows.map(runningCard).join('')}</div>
+ <div class="cases-header"><h2>优化记录</h2><span>${card(series)} · ${series.scope===20?'完整 20 条':'前三条'} · 选择卡片定位趋势点</span></div>
+ <div class="case-cards historical">${pts.map((p,i)=>{
+  const change=100*(p.seconds/pts[0].seconds-1);
+  const quality=dual(p.psnr,pts[0].psnr)?p.psnr-pts[0].psnr:null;
+  return `<button class="panel historic" aria-pressed="${i===sel}" data-key="point" data-value="${i}">
+   <span class="between"><span class="stage-id">${pointNumber(i)} · ${p.stage}${p.repeat?' · 复测':''}</span><small>${p.at?p.at.slice(5):'本轮'}</small></span>
+   <strong>${html(p.title)}</strong><span class="case-note">${html(p.note)}</span>
+   <span class="between run-value"><b>${num(p.seconds)} s</b>${i?`<span class="difference ${change<0?'gain':change>0?'loss':''}">${sinceStart(change)}</span>`:'<small>初始基线</small>'}</span>
+   <span class="case-psnr">${quality===null?'暂无参考评分':`PSNR ${num(p.psnr,2)} dB${i?' · 较首版 '+sign(quality,2)+' dB':''}`}</span>
+   </button>`;
+ }).join('')}</div>`;
+}
+
+let publicBoard=reference,boardState='waiting',lastBoardTry=0;
+const boardFeed='https://raw.githubusercontent.com/lishunyang12/vgx-omni-dashboard/vgx/leaderboard.json';
+function validBoard(d){
+ if(!d||!Number.isFinite(Date.parse(d.at))||Date.parse(d.at)>Date.now()+600000||!Array.isArray(d.rows)||d.rows.length<publicBoard.rows.length||d.rows.length>48)return false;
+ const keys=new Set();
+ for(const r of d.rows){
+  if(!['h3','wan22'].includes(r.model)||!hardware.includes(r.gpu)||![1,2,4,8].includes(r.cards)||typeof r.layout!=='boolean'||keys.has(cellId(r))||!(r.omni||r.sgl))return false;
+  keys.add(cellId(r));
+  for(const engine of [r.omni,r.sgl]){
+   if(engine===null)continue;
+   if(!/^[0-9]{10,14}$/.test(engine.run)||!/^([0-9a-f]{8})$/.test(engine.version)||!/^\d{4}-\d\d-\d\d$/.test(engine.date))return false;
+   if(![engine.p50_s,engine.p90_s,engine.video_s_per_hour].every(v=>Number.isFinite(v)&&v>0))return false;
+   if(engine.energy_kj!==null&&(!Number.isFinite(engine.energy_kj)||engine.energy_kj<=0))return false;
+  }
+ }
+ return publicBoard.rows.every(r=>keys.has(cellId(r)));
+}
+async function pullBoard(force=false){
+ if(boardState==='fetching'||!force&&(state.view!=='public'||Date.now()-lastBoardTry<60000))return;
+ lastBoardTry=Date.now();
+ boardState='fetching';
+ const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),12000);
+ try{
+  const r=await fetch(boardFeed+'?t='+(force?Date.now():Math.floor(Date.now()/60000)),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ac.signal});
+  if(!r.ok)throw Error();
+  const d=await r.json();
+  if(!validBoard(d))throw Error();
+  if(Date.parse(d.at)>=Date.parse(publicBoard.at))publicBoard=d;
+  boardState='ready';
+ }catch{boardState='failed'}
+ finally{clearTimeout(timer);if(state.view==='public')draw()}
+}
+function boardTime(){
+ const at=Date.parse(publicBoard.at);
+ const stale=Date.now()-at>3600000;
+ const failed=boardState==='failed',pending=boardState==='waiting'||boardState==='fetching';
+ $('live').className=stale||failed?'warn':'ok';
+ $('live').textContent=failed?'保留快照':stale?'榜单延迟':pending?'检查榜单':'榜单同步';
+ $('time').textContent=hour(at/1000)+' PT';
+ $('foot').textContent='榜单核验时间 '+publicBoard.at.slice(0,16).replace('T',' ')+' UTC · 约每 15 分钟检查上游';
+ const warnings=[];
+ if(failed||stale)warnings.push('最新榜单暂未同步，显示最近一次通过校验的榜单。');
+ if(offline||(!data.terminal&&Math.abs(Date.now()/1000-data.at)>420))warnings.push('本地实验进度可能延迟。');
+ $('warning').textContent=warnings.join('　');
+ $('warning').hidden=!warnings.length;
+}
+function matchedPoint(r){
+ const pair=data.pairs.find(p=>p.model===r.model&&r.gpu==='H200'&&p.cards===r.cards);
+ const ex=data.experiments.find(e=>cellId(e)===cellId(r));
+ if(pair?.verified)return {category:'complete',label:'同卡完成',description:'两端均已核验 20 条',pair};
+ if(ex){
+  if(ex.verified)return {category:'complete',label:'短测完成',description:'Omni · '+ex.done+'/'+ex.total+' 条实测',ex};
+  if(groupState(ex)==='error')return {category:'problem',label:'待复核',description:'运行异常，等待复核',ex};
+  if(groupState(ex)==='waiting')return {category:'waiting',label:'排队中',description:'等待资源分配',ex};
+  return {category:'running',label:'进行中',description:'实测 '+ex.done+'/'+ex.total+' 条',ex};
+ }
+ return {category:'unstarted',label:r.gpu==='MI355X'?'需 ROCm':'未测试',description:r.gpu==='MI355X'?'需 ROCm 环境，本轮未测试':'本轮未安排端到端测试'};
+}
+function pointSummary(rows){
+ const statuses=rows.map(r=>matchedPoint(r).category);
+ const labels=[['complete','已测'],['running','进行中'],['waiting','排队'],['problem','待复核'],['unstarted','未测']];
+ return `<div class="point-summary"><span>本地状态 · ${rows.length} 个点</span>${labels.map(([c,s])=>{
+  const n=statuses.filter(v=>v===c).length;
+  return n?`<span class="coverage ${c}">${s} <b>${n}</b></span>`:'';
+ }).join('')}<span class="meta">进度 ${hour(data.at)} PT</span></div>`;
+}
+function localLink(r){
+ const item=matchedPoint(r);
+ const button=item.pair?`<button class="plain" data-whole="${r.model}">查看同卡对照</button>`:
+  item.ex?`<button class="plain" data-jump="${html(rowId(item.ex))}">查看本轮详情</button>`:'';
+ return `<div class="local-status"><span class="coverage ${item.category}">${item.label}</span><p>${item.description}</p>${button}</div>`;
+}
+
 function publicView(){
- const rows=reference.rows;
+ const rows=publicBoard.rows;
  const k=state.metric;
  const [label,unit,up]=metrics[k];
- const gap=r=>r?.omni&&r.sgl?100*(r.omni[k]/r.sgl[k]-1):null;
+ const gap=r=>dual(r?.omni?.[k],r?.sgl?.[k])&&r.sgl[k]>0?100*(r.omni[k]/r.sgl[k]-1):null;
  const better=g=>up?g>0:g<0;
  const present=rows.filter(r=>gap(r)!==null);
  const chosen=rows.find(r=>cellId(r)===state.cell)||rows[0];
  const version=(r,n)=>{
   if(!r)return '<div><h3>'+n+'</h3><p>暂无同口径数据</p></div>';
-  return `<div><h3>${n}</h3><b>${num(r[k],2)}</b><small>${unit}</small><p>${html(r.date)}<br>TP${html(r.tp)} / U${html(r.u)}<br><code>${html(r.version)}</code></p>
+  return `<div><h3>${n}</h3><b>${num(r[k],2)}</b><small>${unit}</small><p>${html(r.date)}<br>TP${html(r.tp)} / U${html(r.u)}<br><code>${html(r.version)}</code><br>${r.qualified?'发布合格':'发布待验收'}</p>
   <a href="https://github.com/SemiAnalysisAI/InferenceX/actions/runs/${encodeURIComponent(r.run)}" target="_blank" rel="noreferrer">查看运行</a></div>`;
  };
  const cell=r=>{
-  if(!r)return '<div class="cell">—</div>';
+  if(!r)return '<div class="cell unlisted">无榜单</div>';
   const g=gap(r),color=better(g)?'var(--green)':'var(--coral)';
-  const active=chosen===r;
-  return `<button aria-pressed="${active}" class="cell ${active?'active':''}" data-key="cell" data-value="${cellId(r)}" aria-label="${model(r.model)} ${card(r)} ${g===null?'单侧数据':sign(g)+'%'}"
+  const active=chosen===r, point=matchedPoint(r);
+  return `<button aria-pressed="${active}" class="cell ${active?'active':''}" data-key="cell" data-value="${cellId(r)}" aria-label="${model(r.model)} ${card(r)} ${point.label} ${g===null?'单侧数据':sign(g)+'%'}"
   style="${g!==null?'color:'+color+';background:color-mix(in srgb,'+color+' '+Math.min(22,5+Math.abs(g)*.62)+'%,var(--white))':''}">
-  <b>${g===null?'缺一侧':sign(g)+'%'}</b><small>${num(r.omni?.[k],2)} / ${num(r.sgl?.[k],2)}</small></button>`;
+  <b>${g===null?r.omni&&r.sgl?'未核验':'缺一侧':sign(g)+'%'}</b><small>${num(r.omni?.[k],2)} / ${num(r.sgl?.[k],2)}</small><span class="coverage ${point.category}">${point.label}</span></button>`;
  };
  const matrix=[];
  for(const m of ['h3','wan22']){
   const subset=rows.filter(r=>r.model===m);
   const comparable=subset.filter(r=>gap(r)!==null);
   matrix.push(`<div class="matrix-group">${logo({model:m})}<small>Omni 领先 ${comparable.filter(r=>better(gap(r))).length} / ${comparable.length}</small></div>`);
-  for(const gpu of new Set(subset.map(r=>r.gpu))){
+  for(const gpu of hardware){
    matrix.push(`<div class="model-head">${html(gpu)}</div>`+
     [1,2,4,8].map(n=>cell(subset.find(r=>r.gpu===gpu&&r.cards===n))).join(''));
   }
  }
- return title('VGX 公开成绩',html(reference.at.slice(0,10))+' 快照 <i>·</i> 20/20 成功 <i>·</i> BF16 <i>·</i> 并发 1',
- tabs('metric',Object.entries(metrics).map(([key,v])=>[key,v[0]]),k))+
+ return title('VGX 榜单与测试点','榜单核验 '+html(publicBoard.at.slice(0,16).replace('T',' '))+' UTC <i>·</i> BF16 <i>·</i> 并发 1',
+ tabs('metric',Object.entries(metrics).map(([key,v])=>[key,v[0]]),k))+pointSummary(rows)+
  `<div class="cols"><div class="panel"><div class="heading"><h2>${label} · ${unit}</h2><div class="legend"><b class="good">Omni 领先 ${present.filter(r=>better(gap(r))).length} / ${present.length}</b><span>${up?'越高':'越低'}越好</span></div></div>
  <div class="matrix"><span></span>${[1,2,4,8].map(n=>'<div class="colhead">'+n+' 卡</div>').join('')}${matrix.join('')}</div>
- <div class="footnote">差距按 Omni ÷ SGLang − 1 计算。数值依次为 Omni / SGLang。点击格子查看版本和日期。</div></div>
+ <div class="footnote">差距 = Omni ÷ SGLang − 1。数值依次为 Omni / SGLang。未测试指本轮尚无端到端结果，无榜单表示没有匹配的公开记录。</div></div>
  <aside class="panel focus"><div class="heading"><h2>${model(chosen.model)} · ${card(chosen)}</h2>
  ${gap(chosen)===null?tag('grey','缺少配对'):`<span class="tag ${better(gap(chosen))?'green':'red'}">${sign(gap(chosen))}%</span>`}</div>
  <div class="padded"><p>${label} · ${unit}</p><div class="vers">${version(chosen.omni,'Omni')}${version(chosen.sgl,'SGLang')}</div>
    ${chosen.layout||!chosen.sgl||!chosen.omni?'':'<div class="note">两端的并行配置不同。</div>'}
- <p>取双方最新公开实测。节点和软件版本可能不同，所有入选记录均未取得发布质量资格。此视图不包含本地短测。</p>
+ ${localLink(chosen)}<p>数值取自双方最新的 20 条公开测量。节点和版本可能不同。格内状态来自本轮本地实验，不参与榜单计算。</p>
  <p class="space"><a href="https://inferencex.semianalysis.com/vgx" target="_blank" rel="noreferrer">InferenceX VGX</a></p></div></aside></div>`;
 }
 function draw(){
+ if(state.view==='public')pullBoard();
  const focused=document.activeElement;
  const oldKey=focused?.dataset?.key||null,oldVal=focused?.dataset?.value,oldRun=focused?.dataset?.open;
  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.view===state.view);b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false')});
- $('screen').innerHTML=state.view==='live'?liveView():state.view==='pairs'?pairView():publicView();
+ $('screen').innerHTML=state.view==='live'?liveView():state.view==='cases'?caseView():state.view==='pairs'?pairView():publicView();
  if(oldKey||oldRun){
   const btn=[...$('screen').querySelectorAll('button')].find(el=>
             oldRun?el.dataset.open===oldRun:el.dataset.key===oldKey&&el.dataset.value===oldVal);
@@ -243,6 +417,7 @@ function draw(){
  fresh();
 }
 function fresh(){
+ if(state.view==='public'&&publicBoard){boardTime();return}
  const stale=!data.terminal && Date.now()/1000 - data.at > 420;
  const notes=[];
  if (offline) notes.push('暂时无法取得最新结果，已保留最近一次快照。');
@@ -290,27 +465,33 @@ window.addEventListener('hashchange',()=>{state.view=viewFromURL();draw()});
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');
  if(!b)return;
- if(b.id==='refresh'){$('refresh').classList.add('busy');pull(true);return}
+ if(b.id==='refresh'){if(state.view==='public')pullBoard(true);$('refresh').classList.add('busy');pull(true);return}
  const a=b.dataset;
  if(a.view)state.view=a.view;
+ else if(a.jump){state.view='live';state.opened=a.jump;state.filter='all'}
+ else if(a.key==='study'||a.key==='series'||a.key==='samples'){
+  if(a.key==='study'){state.series='history';state.opened=null}
+  state[a.key]=a.value;state.point='last';
+ }
  else if(a.pair||a.whole){state.view='pairs';state.which=a.pair||a.whole;state.scope=a.whole?'full':'prefix'}
  else if(a.review)state.opened=a.review;
  else if(a.open)state.opened=state.opened===a.open?null:a.open;
  else if(a.key)state[a.key]=a.value;
  else return;
  draw();
- if(a.pair||a.whole||a.view){
+ if(a.pair||a.whole||a.view||a.jump){
    const target='#'+sections[state.view];
    if(location.hash!==target)history.pushState(null,'',target);
    window.scrollTo(0,0);
  }
- if(a.review){
-  const row=[...document.querySelectorAll('[data-open]')].find(el=>el.dataset.open===a.review);
+ if(a.key==='point'&&b.classList.contains('historic'))document.querySelector('.evolution')?.scrollIntoView({block:'start'});
+ if(a.review||a.jump){
+  const row=[...document.querySelectorAll('[data-open]')].find(el=>el.dataset.open===(a.review||a.jump));
   row?.scrollIntoView({block:'center'});row?.focus({preventScroll:true});
  }
  if(a.key==='cell'&&innerWidth<991)document.querySelector('.focus')?.scrollIntoView({block:'nearest'});
 });
 draw();pull();
-setInterval(()=>{if(!document.hidden&&!data.terminal)pull();fresh()},30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+setInterval(()=>{if(!document.hidden){if(!data.terminal)pull();pullBoard()}fresh()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pull();pullBoard()}});
 })();
