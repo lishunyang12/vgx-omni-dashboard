@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="查看 H3 与 Wan2.2 的多卡短测、H200 同卡对照及 InferenceX VGX 公开成绩。">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://raw.githubusercontent.com/lishunyang12/vgx-omni-dashboard/; img-src data:; base-uri 'none'; form-action 'none'">
+<title>VGX · H3 与 Wan2.2 推理优化看板</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23133338'/%3E%3Cpath d='M6 21L10 11M14 21L18 11M22 21L26 11' stroke='%237aefbe' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header><div class="wrap mast">
+ <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#123636"/><path d="M7 24L12 12M15 24L20 12M23 24L28 12" stroke="#8ff4bd" stroke-width="4"/></svg>VGX<span class="brand-sub">vLLM-Omni</span></div>
+ <nav aria-label="视图">
+ <button data-view="live">实时进度</button><button data-view="pairs">同卡对照</button><button data-view="public">VGX 公开成绩</button>
+ </nav>
+ <div class="fresh"><span id="live" role="status">连接中</span><time id="time"></time>
+ <button aria-label="刷新进度" title="检查更新" id="refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1.9 6M20 4v7h-7"/></svg></button></div>
+</div></header>
+<main class="wrap">
+ <div id="warning" role="alert" hidden></div>
+ <div id="screen"></div>
+ <footer><span><a href="https://github.com/lishunyang12/vgx-omni-dashboard" rel="noreferrer">GitHub · 实验说明</a></span><span id="foot"></span></footer>
+</main>
+<noscript>请启用 JavaScript 查看实验进度。</noscript>
+<script src="./benchmarks.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
