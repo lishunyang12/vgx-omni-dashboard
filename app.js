@@ -24,9 +24,10 @@ const tag=(cls,label)=>`<span class="status ${cls}"><i class="dot"></i>${html(la
 const title=(label,subtitle,actions='')=>`<div class="title"><div><h1>${label}</h1><div class="title-info">${subtitle}</div></div><div class="title-tags">${actions}</div></div>`;
 const tabs=(key,options,v,cls='switch')=>`<div class="${cls}">${options.map(([k,t])=>`<button data-key="${key}" data-value="${k}" class="${v===k?'active':''}" aria-pressed="${v===k}">${t}</button>`).join('')}</div>`;
 const segments=(done,total,split=false)=>`<span class="segments" aria-hidden="true">${Array.from({length:total},(_,i)=>`<i class="${i<done?'filled':''} ${split&&i===3?'break':''}"></i>`).join('')}</span>`;
-const sections={live:'overview',cases:'cases',pairs:'compare',public:'vgx'};
-const viewFromURL=()=>Object.keys(sections).find(k=>'#'+sections[k]===location.hash)||'live';
-const state={view:viewFromURL(),filter:'all',study:'h3',samples:'20',series:'history',point:'last',which:'h3',scope:'full',metric:'p50_s',cell:'h3-H200-4',opened:null};
+const sections={live:'overview',cases:'cases',review:'review',pairs:'compare',public:'vgx'};
+const viewFromURL=()=>Object.keys(sections).find(k=>'#'+sections[k]===location.hash.split('/')[0])||'live';
+const trialFromURL=()=>location.hash.startsWith('#review/')?location.hash.split('/')[1]:'';
+const state={trial:trialFromURL(),reviewFilter:'all',view:viewFromURL(),filter:'all',study:'h3',samples:'20',series:'history',point:'last',which:'h3',scope:'full',metric:'p50_s',cell:'h3-H200-4',opened:null};
 const metrics={'p50_s':['p50','秒',false],'p90_s':['p90','秒',false],'video_s_per_hour':['吞吐','视频秒 / 小时',true],'energy_kj':['能耗','kJ / 视频',false]};
 const names={base:'基线',sync:'候选版',nightly:'候选版'};
 function baselineChange(arms){
@@ -37,6 +38,10 @@ function baselineChange(arms){
 let data=fallback, pending=false, synced=false, offline=false;
 const feed='https://raw.githubusercontent.com/lishunyang12/vgx-omni-dashboard/live/progress.json';
 const rowId=r=>[r.model,r.gpu,r.cards].join('-');
+function reviewLink(r){
+ const decision=VgxReview.evaluate(r,groupState(r));
+ return `<a class="review-link" href="#review/${cellId(r)}"><span>${html(decision.label)}</span>查看实验复盘 →</a>`;
+}
 function details(r){
  const a=r.arms;
  const scale=Math.max(1,...a.flatMap(x=>x.samples));
@@ -46,7 +51,7 @@ function details(r){
  const diff=baselineChange(a);
  const summary=diff!==null?`候选版相对同卡 Omni 基线的时延变化 <b class="${diff<0?'good':diff>0?'bad':''}">${sign(diff)}%</b>`:
     a.length>1?'两个版本各完成 3 条后显示时延变化。':'只有候选版本，暂无同卡基线。';
- return `<div class="detail"><div class="arms">${arm}</div><p>${summary}</p></div>`;
+ return `<div class="detail"><div class="arms">${arm}</div><p>${summary}</p>${reviewLink(r)}</div>`;
 }
 function groupState(r){
  if(r.state==='error')return 'error';
@@ -106,7 +111,7 @@ function shortlist(rows){
    const items=rows.filter(r=>r.model===m).sort(byCard);
    if(!items.length)return '';
    return `<section class="model-block" aria-label="${model(m)}">
-   <div class="model-divider">${logo({model:m})}<small>${items.filter(r=>r.verified).length} / ${items.length} 已评分</small></div>
+   <div class="model-divider">${logo({model:m})}<small>${items.filter(r=>groupState(r)==='scored').length} / ${items.length} 已评分</small></div>
    ${items.map(runRow).join('')}</section>`;
  }).join('');
  return `<section class="panel shortlist">
@@ -134,7 +139,10 @@ function followups(rows){
    if(!r.verified)continue;
    if(!base)add('只有候选结果，待补同卡基线',3);
    if(baselineChange(r.arms)>0)add('候选版时延升高，待复测',1);
-   if(dual(base?.psnr,test?.psnr)&&base.psnr-test.psnr>=.001)
+   const decision=VgxReview.evaluate(r,groupState(r));
+   const worst=decision.pairs[decision.worst]?.psnr;
+   if(worst<0)add(`样本 ${decision.worst+1} 的 PSNR 下降 ${num(-worst,4)} dB`,2);
+   else if(dual(base?.psnr,test?.psnr)&&base.psnr-test.psnr>=.001)
      add(`PSNR 中位数降低 ${num(base.psnr-test.psnr)} dB`,2);
  }
  if(!notes.length)return '';
@@ -188,7 +196,7 @@ function pairView(){
 
 const cellId=r=>[r.model,r.gpu,r.cards].join('-');
 function seriesFor(rows){
- const candidates=rows.filter(r=>r.verified&&Number.isFinite(baselineChange(r.arms)));
+ const candidates=rows.filter(r=>groupState(r)==='scored'&&Number.isFinite(baselineChange(r.arms)));
  const choices=[['history',state.study==='h3'?'H200 ×4':'H200 ×8'],...candidates.map(r=>[cellId(r),card(r)])];
  const r=candidates.find(r=>cellId(r)===state.series);
  const series=!r?journey.find(j=>j.model===state.study&&j.scope===+state.samples):{
@@ -338,7 +346,7 @@ function matchedPoint(r){
  const ex=data.experiments.find(e=>cellId(e)===cellId(r));
  if(pair?.verified)return {category:'complete',label:'同卡完成',description:'两端均已核验 20 条',pair};
  if(ex){
-  if(ex.verified)return {category:'complete',label:'短测完成',description:'Omni · '+ex.done+'/'+ex.total+' 条实测',ex};
+  if(groupState(ex)==='scored')return {category:'complete',label:'短测完成',description:'Omni · '+ex.done+'/'+ex.total+' 条实测',ex};
   if(groupState(ex)==='error')return {category:'problem',label:'待复核',description:'运行异常，等待复核',ex};
   if(groupState(ex)==='waiting')return {category:'waiting',label:'排队中',description:'等待资源分配',ex};
   return {category:'running',label:'进行中',description:'实测 '+ex.done+'/'+ex.total+' 条',ex};
@@ -408,7 +416,9 @@ function draw(){
  const focused=document.activeElement;
  const oldKey=focused?.dataset?.key||null,oldVal=focused?.dataset?.value,oldRun=focused?.dataset?.open;
  document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.view===state.view);b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false')});
- $('screen').innerHTML=state.view==='live'?liveView():state.view==='cases'?caseView():state.view==='pairs'?pairView():publicView();
+ $('screen').innerHTML=state.view==='live'?liveView():state.view==='cases'?caseView():
+   state.view==='review'?VgxReview.render(data,state,{html,num,sign,card,model,title,tag,tabs,groupState,experimentNames,byCard}):
+   state.view==='pairs'?pairView():publicView();
  if(oldKey||oldRun){
   const btn=[...$('screen').querySelectorAll('button')].find(el=>
             oldRun?el.dataset.open===oldRun:el.dataset.key===oldKey&&el.dataset.value===oldVal);
@@ -440,7 +450,7 @@ function valid(d){
    const fixed=fallback.experiments[i];
    return r.model===fixed.model && r.gpu===fixed.gpu && r.cards===fixed.cards && r.total===fixed.total &&
     Number.isInteger(r.done)&&r.done>=0&&r.done<=r.total&&typeof r.phase==='string'&&
-    Array.isArray(r.arms)&&r.arms.length===fixed.arms.length&&r.arms.every((a,j)=>a.name===fixed.arms[j].name&&Array.isArray(a.samples)&&a.samples.every(Number.isFinite));
+    Array.isArray(r.arms)&&r.arms.length===fixed.arms.length&&r.arms.every((a,j)=>a.name===fixed.arms[j].name&&Array.isArray(a.samples)&&a.samples.every(Number.isFinite))&&VgxReview.valid(r);
   })&&Array.isArray(d.pairs)&&d.pairs.length===2&&d.pairs.every((p,i)=>p.model===fallback.pairs[i].model&&p.cards===fallback.pairs[i].cards&&
     [p.omni_done,p.sgl_done].every(n=>Number.isInteger(n)&&n>=0&&n<=20)&&Array.isArray(p.cases)&&p.cases.length<=20&&
     [p.prefix,p.full].every(x=>x===null||[x.faster,x.count,x.omni,x.sgl,x.gap].every(Number.isFinite)));
@@ -461,13 +471,20 @@ async function pull(manual=false){
  }catch{offline=true}
  finally{clearTimeout(timeout);pending=false;fresh();setTimeout(()=>$('refresh').classList.remove('busy'),350)}
 }
-window.addEventListener('hashchange',()=>{state.view=viewFromURL();draw()});
+window.addEventListener('hashchange',()=>{
+ state.view=viewFromURL();state.trial=trialFromURL();state.reviewFilter='all';draw();
+ if(state.trial)document.querySelector('.trial-detail')?.scrollIntoView({block:innerWidth<=820?'start':'nearest'});
+});
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');
  if(!b)return;
  if(b.id==='refresh'){if(state.view==='public')pullBoard(true);$('refresh').classList.add('busy');pull(true);return}
  const a=b.dataset;
- if(a.view)state.view=a.view;
+ if(a.view){state.view=a.view;if(a.view==='review'){state.trial='';state.reviewFilter='all'}}
+ else if(a.trend){
+  state.study=a.trend.split('-')[0];state.series=a.trend;state.point='last';state.opened=null;state.view='cases';
+ }
+ else if(a.key==='reviewFilter'){state.reviewFilter=a.value;state.trial=''}
  else if(a.jump){state.view='live';state.opened=a.jump;state.filter='all'}
  else if(a.key==='study'||a.key==='series'||a.key==='samples'){
   if(a.key==='study'){state.series='history';state.opened=null}
@@ -479,7 +496,11 @@ document.addEventListener('click',e=>{
  else if(a.key)state[a.key]=a.value;
  else return;
  draw();
- if(a.pair||a.whole||a.view||a.jump){
+ if(a.key==='trial'||a.key==='reviewFilter'){
+   history.replaceState(null,'',state.trial?'#review/'+state.trial:'#review');
+ }
+ if(a.key==='trial'&&innerWidth<=820)document.querySelector('.trial-detail')?.scrollIntoView();
+ if(a.pair||a.whole||a.view||a.jump||a.trend){
    const target='#'+sections[state.view];
    if(location.hash!==target)history.pushState(null,'',target);
    window.scrollTo(0,0);
@@ -492,6 +513,7 @@ document.addEventListener('click',e=>{
  if(a.key==='cell'&&innerWidth<991)document.querySelector('.focus')?.scrollIntoView({block:'nearest'});
 });
 draw();pull();
+if(state.trial&&innerWidth<=820)document.querySelector('.trial-detail')?.scrollIntoView();
 setInterval(()=>{if(!document.hidden){if(!data.terminal)pull();pullBoard()}fresh()},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){pull();pullBoard()}});
 })();

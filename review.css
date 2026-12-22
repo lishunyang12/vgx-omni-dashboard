@@ -1,0 +1,85 @@
+/* Experiment review */
+.trial-counts,.trial-grid,.trial-steps{display:grid}
+.trial-counts{grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 18px}
+.trial-counts span{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px;color:var(--muted);padding:12px 20px}
+.trial-counts b{font:650 26px var(--mono);color:var(--ink)}
+.trial-counts .count-paired b{color:var(--sea)}
+.trial-grid{grid-template-columns:minmax(290px,.9fr) minmax(0,2.2fr);gap:18px;align-items:start}
+.trial-list{overflow:hidden}
+.trial-list button{display:block;width:100%;text-align:left;padding:16px 18px;font-size:15px}
+.trial-list button+button{border-top:1px solid var(--line2)}
+.trial-list button .between:last-child{margin-top:6px;color:var(--muted);font-size:13px}
+.trial-list button:hover{background:var(--sub)}
+.trial-list button:focus-visible{outline-offset:-3px}
+.trial-list button[aria-pressed=true]{background:#eaf8f3;box-shadow:inset 4px 0 var(--omni)}
+.trial-detail{padding:22px 26px 16px;scroll-margin:12px;min-width:0}
+.trial-detail h2{font-size:19px}
+.trial-detail .between{flex-wrap:wrap;gap:5px}
+.trial-detail p,.trial-note,.prior{font-size:13px;line-height:1.65;margin-top:7px}
+.trial-times,.trial-foot,.next-action,.profile-part{display:flex;align-items:center;gap:18px}
+.trial-times{color:var(--muted);font-size:13px;padding:13px 0;flex-wrap:wrap;gap:6px 22px}
+.trial-times b{font-size:18px;vertical-align:middle}
+.trial-times>span:not(.trial-delta) b{color:var(--ink);margin-left:4px}
+.trial-steps{grid-template-columns:repeat(4,1fr);margin:2px 0 16px;gap:5px}
+.trial-steps div{font-size:13px;border-top:3px solid #dce4e8;padding-top:8px}
+.trial-steps div.passed{border-color:var(--omni)}
+.trial-steps .passed b{color:var(--sea)}
+.trial-steps span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.next-action{background:var(--sub);padding:12px 14px;line-height:1.7;border-radius:9px;align-items:baseline;font-size:14px;gap:12px}
+.next-action b,.prior b,.clue b{white-space:nowrap;color:var(--sea)}
+.prior b,.clue b{margin-right:10px}
+.prior{color:var(--muted);margin-top:13px}
+.prior i{font-style:normal;color:var(--sea)}
+.receipt{margin:15px 0 0;border-top:1px solid var(--line2);padding-top:14px}
+.receipt table{font:13px var(--mono);text-align:right;border-collapse:collapse;width:100%;margin:8px 0}
+.receipt th,.receipt td{padding:6px}
+.receipt th:first-child{text-align:left}
+.receipt thead th{font-size:12px;line-height:1.5;background:var(--sub);color:var(--muted);font-weight:500}
+.receipt tr+tr{border-top:1px solid var(--line2)}
+.receipt td.worst{color:var(--coral);font-weight:700;background:#fff5ee}
+.receipt p,.trial-detail .isolated{font-size:12px}
+.profile-part{margin:9px 0;font-size:12px;gap:15px}
+.profile-part b{width:72px;font-weight:500}
+.profile-part span{flex:1;display:grid;gap:3px;border-radius:3px;background:linear-gradient(var(--sub) 5px,#fff 5px 8px,var(--sub) 8px)}
+.profile-part i{display:block;height:5px;border-radius:3px;background:var(--omni)}
+.profile-part i+i{background:#89a4cb}
+.profile-part code{min-width:105px;text-align:right}
+.trial-detail .clue{margin-top:14px}
+.trial-foot{justify-content:space-between;border-top:1px solid var(--line2);margin-top:15px;padding-top:12px;gap:6px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+.trial-foot button,.review-link{font-size:13px;color:var(--sea);font-weight:600;text-decoration:none}
+.review-link{display:flex;justify-content:space-between;gap:5px;align-items:center;margin:10px 0 0}
+.trial-foot button:hover,.review-link:hover{text-decoration:underline}
+@media(max-width:1000px){
+ .trial-detail{padding:16px}.trial-grid{gap:12px;grid-template-columns:270px minmax(0,1fr)}
+ .trial-list button{padding:13px}.trial-counts span{padding:10px 14px}
+ .receipt th,.receipt td{padding:5px 3px}
+}
+@media(max-width:820px){
+ .trial-grid{grid-template-columns:minmax(0,1fr)}
+ .trial-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .trial-list button{border-bottom:1px solid var(--line2)}
+ .trial-list button:nth-child(odd){border-right:1px solid var(--line2)}
+ .trial-counts{gap:6px;margin-bottom:12px}
+ .trial-counts span{padding:8px;gap:6px;font-size:12px}.trial-counts b{font-size:20px}
+}
+@media(max-width:580px){
+ .trial-counts{grid-template-columns:1fr 1fr}
+ .trial-counts span{padding:6px 12px;gap:10px}
+ .trial-list button{padding:10px 11px;font-size:13px}
+ .trial-list button .between{flex-wrap:wrap;gap:6px}
+ .trial-list button .between:first-child{align-items:flex-start;flex-direction:column}
+ .trial-list button .between:last-child{font-size:11px;gap:2px}
+ .trial-list .status{font-size:11px;padding:2px 5px}
+ .trial-detail{padding:14px 12px}.trial-detail h2{font-size:16px}
+ .trial-steps div{font-size:12px}.trial-steps span{font-size:11px}
+ .trial-detail .trial-note{font-size:12px}.trial-times{gap:3px 10px;padding:9px 0}
+ .trial-times b{font-size:15px}
+ .next-action{font-size:13px;padding:10px;gap:8px}
+ .profile-part{gap:6px}
+ .receipt table{font-size:11px}.receipt th,.receipt td{padding:6px 1px}
+ .receipt thead th{font-size:11px}
+}
+@media(max-width:375px){
+ .receipt table,.receipt thead th{font-size:10px}
+ .trial-list button{padding:8px}
+}
