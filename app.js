@@ -204,6 +204,32 @@ function todoPlan(rows){
  return `<section class="panel todo-plan"><div class="section-heading"><h2>What to do next</h2><small>In priority order</small></div>
  <ol>${list.map(([label,body,links],i)=>`<li><span class="todo-number">${i+1}</span><div><h3>${label}</h3><p>${body}</p><div class="todo-links">${links}</div></div></li>`).join('')}</ol></section>`;
 }
+function currentTests(){
+ const lookup={
+   'h3-sampling-main':'H3 sampler on main',
+   'wan-cpu-media':'Wan CPU video conversion',
+   'h3-cudnn':'H3 DiT cuDNN attention',
+   'wan-cudnn':'Wan self-attention with cuDNN'
+ };
+ const states={queued:'Queued',running:'Running',scoring:'Scoring',done:'Scored',failed:'Needs attention',checking:'Checking'};
+ const rows=Array.isArray(data.focus)?data.focus.filter(r=>r&&Object.hasOwn(lookup,r.id)&&selected(r)):[];
+ if(!rows.length)return '';
+ const comparison=([base,candidate])=>`${num(base)} s → ${num(candidate)} s · ${sign(100*(candidate/base-1))}%`;
+ return `<section class="panel followup-panel" aria-label="Current optimization tests">
+ <div class="section-heading"><h2>Current optimization tests</h2><small>Local A/B</small></div>
+ <div class="followup-grid">${rows.map(r=>{
+   const d=r.state==='done'?r.result:null;
+   const detail=d&&Array.isArray(d.latency)&&d.latency.length===2&&d.latency.every(v=>Number.isFinite(v)&&v>0)
+      ?d.fast_path===false?'Fast path did not run.':comparison(d.latency):'';
+   const reverse=d?.reverse?.length===2&&d.reverse.every(v=>Number.isFinite(v)&&v>0)
+      ?`<div>Reverse order · ${comparison(d.reverse)}</div>`:'';
+   const parity=d&&Number.isInteger(d.identical)&&Number.isInteger(d.count)
+      ?`<small>MP4 hash matches ${d.identical}/${d.count}</small>`:'';
+   return `<article><div class="between"><h3>${lookup[r.id]}</h3><b>${Object.hasOwn(states,r.state)?states[r.state]:'Checking'}</b></div>
+   <div class="followup-arms">${card(r)}${detail?` · ${detail}`:''}</div>${reverse}${parity}</article>`;
+ }).join('')}</div></section>`;
+}
+
 function liveView(){
  const rows=data.experiments.filter(selected);
  const latest=VgxReview.currentRows(data).filter(selected);
@@ -212,7 +238,7 @@ function liveView(){
  const gelu=data.gelu&&selected(data.gelu)?VgxReview.geluPanel(data.gelu,helpers):'';
  const pairs=data.pairs.filter(selected);
  return title('Optimization progress','Beat SGLang on video latency while preserving picture and audio quality.',tabs('filter',models,state.filter))+
- extra+gelu+progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(latest)}${costCard()}</div>
+ currentTests()+extra+gelu+progressOverview(rows)+`<div class="overview-columns roadmap">${todoPlan(latest)}${costCard()}</div>
  <div class="overview-columns">${shortlist(rows)}
  <aside class="rail">${pairs.length?`<section class="panel head-to-head">
  <div class="section-heading"><h2>Omni vs SGLang</h2><span class="meta">Earlier · 20 samples</span></div>
